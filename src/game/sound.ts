@@ -73,4 +73,33 @@ export const sfx = {
   done: () => [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.09, 0.22)),
   /** Pressed Serve with nothing ready. */
   nope: () => note(240, 0, 0.08, 'sine', 0.05),
+  /** A ticket routed to the right price. */
+  route: () => {
+    note(440, 0, 0.07, 'sine', 0.06)
+    note(660, 0.05, 0.09, 'sine', 0.06)
+  },
+  /** A cancel processed: a quick downward slide. */
+  cancel: () => {
+    note(880, 0, 0.06, 'triangle', 0.07)
+    note(587, 0.05, 0.1, 'triangle', 0.07)
+  },
+  /** A chip asks to cancel. */
+  ask: () => note(1175, 0, 0.05, 'square', 0.025),
+  /** News shock. */
+  news: () => [392, 392, 523].forEach((f, i) => note(f, i * 0.08, 0.1, 'square', 0.05)),
+  /** Halt pressed. */
+  halt: () => note(196, 0, 0.35, 'sawtooth', 0.04),
+  /** The auto-clerk fills. */
+  clerk: () => note(990, 0, 0.04, 'sine', 0.035),
+  /** Coins spent in the shop. */
+  buy: () => [784, 988, 1319].forEach((f, i) => note(f, i * 0.06, 0.12)),
+}
+
+/** A short buzz on phones that support it, for mistakes. */
+export function buzz() {
+  try {
+    if (!muted) navigator.vibrate?.(35)
+  } catch {
+    /* not supported */
+  }
 }

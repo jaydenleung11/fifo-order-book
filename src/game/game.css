@@ -138,7 +138,37 @@ body {
   75% { transform: rotate(2deg); }
 }
 
+
+/* A chip that wants to leave: a flashing dashed red outline (plus an icon badge). */
+.cancel-flash {
+  outline: 3px dashed var(--bad);
+  outline-offset: 2px;
+  animation: cancel-flash 0.7s steps(2, jump-none) infinite;
+}
+@keyframes cancel-flash {
+  50% { outline-color: transparent; }
+}
+
+/* A lane something can be dropped on while dragging. */
+.drop-target {
+  outline: 3px dashed color-mix(in srgb, var(--ink) 45%, transparent);
+  outline-offset: 2px;
+}
+
+/* Arrivals halted: the board goes still under diagonal stripes. */
+.halted {
+  background-image: repeating-linear-gradient(45deg, transparent 0 12px, color-mix(in srgb, var(--bad) 10%, transparent) 12px 16px);
+}
+
+/* A short shake for mistakes and news shocks. */
+.shake { animation: shake 0.32s ease-in-out; }
+@keyframes shake {
+  20% { transform: translateX(-6px); }
+  45% { transform: translateX(5px); }
+  70% { transform: translateX(-3px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .head-glow-ring, .steam circle, .hurry { animation: none; }
+  .head-glow-ring, .steam circle, .hurry, .shake, .cancel-flash { animation: none; }
   .op-tag { animation-name: op-fade; }
 }
