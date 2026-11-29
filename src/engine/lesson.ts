@@ -1,24 +1,32 @@
 /**
- * Learn mode: four short, untimed, scripted lessons. Pure and immutable:
+ * Learn mode: five short, untimed, scripted lessons. Pure and immutable:
  * act(state, action) returns the next state. A wrong choice returns the
  * same position with a one-sentence note on the rule, so the player
  * retries from exactly where they were.
  *
- * Everyone in these lessons is selling; a buyer takes shares from them.
- * Lanes are listed best price first (lowest ask first).
+ * Each lane is one price on one side of the book: sellers wait on the ask
+ * side, buyers on the bid side. Lessons 1-4 only have sellers, and an
+ * incoming buyer takes shares from them; lesson 5 adds buyers, and an
+ * incoming seller takes from the bids.
  */
+export type Side = 'ask' | 'bid'
+
 export interface Person {
   /** Arrival number: a smaller number arrived earlier. */
   id: number
   name: string
   shares: number
   look: number
-  /** Asking price (lesson 3 routing). */
+  /** Limit price, for lessons that route by price. */
   price?: number
+  /** Which side the person waits on (sellers: ask, the default). */
+  side?: Side
 }
 
 export interface LessonLane {
   price: number
+  /** Sellers (ask) or buyers (bid). Defaults to ask. */
+  side?: Side
   people: Person[]
 }
 
@@ -26,11 +34,20 @@ export type Prompt = 'arrive' | 'place' | 'route' | 'serve' | 'peek' | 'empty' |
 
 type Step =
   | { prompt: 'arrive'; person: Person }
-  | { prompt: 'serve'; want: number }
+  /** Someone arrives to trade right away. `from: 'bid'` means a seller who takes from the buyers. */
+  | { prompt: 'serve'; want: number; from?: Side }
   /** Look at the front of a lane without serving anyone. */
   | { prompt: 'peek' }
   /** A buyer arrives while the line is empty: the only right move is to wait. */
   | { prompt: 'empty'; want: number }
+
+/** The person trading right now: a buyer takes from the asks, a seller from the bids. */
+export interface Taker {
+  want: number
+  got: number
+  /** Which side this person trades against. */
+  from: Side
+}
 
 export interface LessonState {
   lesson: number
@@ -38,7 +55,7 @@ export interface LessonState {
   prompt: Prompt
   lanes: LessonLane[]
   arriving: Person | null
-  buyer: { want: number; got: number } | null
+  buyer: Taker | null
   /** Lane chosen for the next fill (lessons with several prices). */
   pickedLane: number | null
   note: { tone: 'ok' | 'bad'; text: string } | null
@@ -64,7 +81,14 @@ interface Script {
   outro: string
 }
 
-const p = (id: number, name: string, shares: number, look: number, price?: number): Person => ({ id, name, shares, look, ...(price ? { price } : {}) })
+const p = (id: number, name: string, shares: number, look: number, price?: number, side?: Side): Person => ({
+  id,
+  name,
+  shares,
+  look,
+  ...(price ? { price } : {}),
+  ...(side ? { side } : {}),
+})
 
 export const LESSONS: Script[] = [
   {
@@ -97,14 +121,31 @@ export const LESSONS: Script[] = [
     steps: [{ prompt: 'arrive', person: p(3, 'Nia', 2, 6, 101) }, { prompt: 'serve', want: 4 }],
     outro: 'Best price first, then first in line: price-time priority. Each price is its own FIFO queue.',
   },
+  {
+    title: 'Bids and asks',
+    lanes: [
+      { price: 102, side: 'ask', people: [p(4, 'Omar', 2, 4, 102)] },
+      { price: 100, side: 'bid', people: [p(1, 'Kim', 2, 2, 100, 'bid')] },
+      { price: 99, side: 'bid', people: [p(2, 'Sam', 3, 7, 99, 'bid')] },
+    ],
+    steps: [
+      { prompt: 'arrive', person: p(5, 'Tia', 2, 5, 100, 'bid') },
+      { prompt: 'arrive', person: p(6, 'Lena', 1, 1, 102, 'ask') },
+      { prompt: 'serve', want: 3, from: 'bid' },
+    ],
+    outro: 'Buyers wait on the bid side and sellers on the ask side. A seller trades with the highest bid first, a buyer with the lowest ask.',
+  },
 ]
+
+export const sideOf = (l: LessonLane): Side => l.side ?? 'ask'
+const word = (side: Side) => (side === 'bid' ? 'buyers' : 'sellers')
 
 function enter(s: LessonState): LessonState {
   const script = LESSONS[s.lesson - 1]
   const step = script.steps[s.step]
   if (!step) return { ...s, prompt: 'done', buyer: null, pickedLane: null }
-  if (step.prompt === 'serve') return { ...s, prompt: 'serve', buyer: { want: step.want, got: 0 }, pickedLane: null }
-  if (step.prompt === 'empty') return { ...s, prompt: 'empty', buyer: { want: step.want, got: 0 }, pickedLane: null }
+  if (step.prompt === 'serve') return { ...s, prompt: 'serve', buyer: { want: step.want, got: 0, from: step.from ?? 'ask' }, pickedLane: null }
+  if (step.prompt === 'empty') return { ...s, prompt: 'empty', buyer: { want: step.want, got: 0, from: 'ask' }, pickedLane: null }
   if (step.prompt === 'peek') return { ...s, prompt: 'peek', buyer: null, pickedLane: null }
   return { ...s, prompt: 'arrive', buyer: null, pickedLane: null }
 }
@@ -115,7 +156,7 @@ export function startLesson(n: number): LessonState {
     lesson: n,
     step: 0,
     prompt: 'arrive',
-    lanes: script.lanes.map((l) => ({ price: l.price, people: l.people.map((x) => ({ ...x })) })),
+    lanes: script.lanes.map((l) => ({ ...l, people: l.people.map((x) => ({ ...x })) })),
     arriving: null,
     buyer: null,
     pickedLane: null,
@@ -126,7 +167,16 @@ export function startLesson(n: number): LessonState {
 }
 
 const bad = (s: LessonState, text: string): LessonState => ({ ...s, note: { tone: 'bad', text } })
-const best = (s: LessonState) => s.lanes.findIndex((l) => l.people.length > 0)
+
+/** The best non-empty lane on a side: the lowest ask, or the highest bid. */
+function best(s: LessonState, side: Side): number {
+  let at = -1
+  s.lanes.forEach((l, i) => {
+    if (sideOf(l) !== side || l.people.length === 0) return
+    if (at < 0 || (side === 'ask' ? l.price < s.lanes[at].price : l.price > s.lanes[at].price)) at = i
+  })
+  return at
+}
 
 export function act(s: LessonState, a: LessonAction): LessonState {
   if (s.prompt === 'done') return s
@@ -177,21 +227,39 @@ export function act(s: LessonState, a: LessonAction): LessonState {
   if (a.kind === 'route') {
     if (s.prompt !== 'route' || !s.arriving || !s.lanes[a.lane]) return s
     const who = s.arriving
-    if (s.lanes[a.lane].price !== who.price) return bad(s, `${who.name} is asking $${who.price}, so ${who.name} joins the $${who.price} line, not the $${s.lanes[a.lane].price} line.`)
+    const side = who.side ?? 'ask'
+    const lane = s.lanes[a.lane]
+    const two = s.lanes.some((l) => sideOf(l) === 'bid')
+    if (sideOf(lane) !== side)
+      return bad(s, `${who.name} wants to ${side === 'bid' ? 'buy' : 'sell'}, so ${who.name} waits with the ${word(side)}, not the ${word(sideOf(lane))}.`)
+    if (lane.price !== who.price)
+      return bad(s, `${who.name} ${side === 'bid' ? 'bids' : 'is asking'} $${who.price}, so ${who.name} joins the $${who.price} line, not the $${lane.price} line.`)
     const lanes = s.lanes.map((l, i) => (i === a.lane ? { ...l, people: [...l.people, who] } : l))
-    return enter({ ...s, lanes, arriving: null, step: s.step + 1, note: { tone: 'ok', text: `${who.name} joins the back of the $${who.price} line.` } })
+    const where = two ? ` ${side}` : ''
+    return enter({ ...s, lanes, arriving: null, step: s.step + 1, note: { tone: 'ok', text: `${who.name} joins the back of the $${who.price}${where} line.` } })
   }
 
   // Choosing a price lane (and, with 'serve', a person in it).
   if (s.prompt !== 'serve' || !s.buyer) return s
   const lane = a.lane
+  const from = s.buyer.from
+  const taker = from === 'bid' ? 'seller' : 'buyer'
   if (!s.lanes[lane]) return s
   if (s.lanes.length > 1) {
-    if (s.lanes[lane].people.length === 0) return bad(s, `Nobody is selling at $${s.lanes[lane].price} right now.`)
-    const b = best(s)
+    if (sideOf(s.lanes[lane]) !== from)
+      return bad(s, `A ${taker} trades with the ${word(from)}, so pick a ${from} line, not one of the ${word(sideOf(s.lanes[lane]))}.`)
+    if (s.lanes[lane].people.length === 0) return bad(s, `Nobody is ${from === 'bid' ? 'buying' : 'selling'} at $${s.lanes[lane].price} right now.`)
+    const b = best(s, from)
     if (lane !== b) {
-      const cheap = s.lanes[b].price
-      return bad(s, `The buyer pays less at $${cheap}, so the cheaper line goes first, even though the $${s.lanes[lane].price} sellers came earlier.`)
+      const top = s.lanes[b].price
+      const older = Math.min(...s.lanes[lane].people.map((x) => x.id)) < Math.min(...s.lanes[b].people.map((x) => x.id))
+      const since = older ? `, even though the $${s.lanes[lane].price} ${word(from)} came earlier` : ''
+      return bad(
+        s,
+        from === 'bid'
+          ? `The seller gets more at $${top}, so the higher bid goes first${since}.`
+          : `The buyer pays less at $${top}, so the cheaper line goes first${since}.`,
+      )
     }
     if (a.kind === 'lane') return { ...s, pickedLane: lane, note: null }
   } else if (a.kind === 'lane') return s
@@ -215,13 +283,14 @@ export function act(s: LessonState, a: LessonAction): LessonState {
   const buyer = { ...s.buyer, got: s.buyer.got + qty }
   const fills = [...s.fills, { price: s.lanes[lane].price, id: front.id, qty }]
   const price = s.lanes.length > 1 ? ` at $${s.lanes[lane].price}` : ''
+  const verb = from === 'bid' ? 'buys' : 'sells'
   const text =
     s.lesson === 1
       ? `${front.name} waited the longest, so ${front.name} is served first and leaves the line.`
       : left > 0
-      ? `${front.name} sells ${qty}${price} and still has ${left}, so ${front.name} stays at the front.`
-      : `${front.name} sells ${qty}${price} and leaves the line.`
+      ? `${front.name} ${verb} ${qty}${price} and still has ${left}, so ${front.name} stays at the front.`
+      : `${front.name} ${verb} ${qty}${price} and leaves the line.`
   const next: LessonState = { ...s, lanes, buyer, fills, pickedLane: null, peeked: null }
-  if (buyer.got < buyer.want) return { ...next, note: { tone: 'ok', text: `${text} The buyer still wants ${buyer.want - buyer.got}.` } }
+  if (buyer.got < buyer.want) return { ...next, note: { tone: 'ok', text: `${text} The ${taker} still wants ${buyer.want - buyer.got}.` } }
   return enter({ ...next, step: s.step + 1, note: { tone: 'ok', text } })
 }

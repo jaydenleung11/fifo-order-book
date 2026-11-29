@@ -60,7 +60,7 @@ describe('Learn 4: two price lanes', () => {
     expect(wrong.lanes).toEqual(s.lanes)
     const ok = act(s, { kind: 'route', lane: 0 })
     expect(names(ok, 0)).toEqual(['Nia:2'])
-    expect(ok.buyer).toEqual({ want: 4, got: 0 })
+    expect(ok.buyer).toEqual({ want: 4, got: 0, from: 'ask' })
   })
 
   it('fills 2 at $101, then 2 at $102 from the older seller, leaving 1 at the front', () => {
@@ -70,7 +70,7 @@ describe('Learn 4: two price lanes', () => {
     s = act(s, { kind: 'lane', lane: 0 })
     expect(s.pickedLane).toBe(0)
     s = act(s, { kind: 'serve', lane: 0, id: 3 })
-    expect(s.buyer).toEqual({ want: 4, got: 2 })
+    expect(s.buyer).toEqual({ want: 4, got: 2, from: 'ask' })
     s = act(s, { kind: 'lane', lane: 1 })
     // FIFO within the $102 lane: Omar before Lena.
     const lena = act(s, { kind: 'serve', lane: 1, id: 2 })
@@ -127,5 +127,41 @@ describe('Learn 3: peek and empty', () => {
   it('waiting is wrong while someone is at the front', () => {
     const s = act(startLesson(3), { kind: 'peek', lane: 0 })
     expect(act(s, { kind: 'wait' }).note?.tone).toBe('bad')
+  })
+})
+
+describe('Learn 5: bids and asks', () => {
+  // Lanes: 0 = $102 ask, 1 = $100 bid, 2 = $99 bid.
+  it('routes buyers to the bids and sellers to the asks', () => {
+    let s = act(startLesson(5), { kind: 'arrive' })
+    expect(s.prompt).toBe('route')
+    expect(act(s, { kind: 'route', lane: 0 }).note).toMatchObject({ tone: 'bad', text: expect.stringContaining('waits with the buyers') })
+    expect(act(s, { kind: 'route', lane: 2 }).note).toMatchObject({ tone: 'bad', text: expect.stringContaining('$100 line') })
+    s = act(s, { kind: 'route', lane: 1 })
+    expect(names(s, 1)).toEqual(['Kim:2', 'Tia:2'])
+    s = act(s, { kind: 'arrive' })
+    expect(act(s, { kind: 'route', lane: 1 }).note).toMatchObject({ tone: 'bad', text: expect.stringContaining('waits with the sellers') })
+    s = act(s, { kind: 'route', lane: 0 })
+    expect(names(s, 0)).toEqual(['Omar:2', 'Lena:1'])
+    expect(s.buyer).toEqual({ want: 3, got: 0, from: 'bid' })
+  })
+
+  it('an incoming seller trades with the highest bid, first come first served', () => {
+    let s = startLesson(5)
+    s = act(act(s, { kind: 'arrive' }), { kind: 'route', lane: 1 })
+    s = act(act(s, { kind: 'arrive' }), { kind: 'route', lane: 0 })
+    expect(act(s, { kind: 'lane', lane: 0 }).note).toMatchObject({ tone: 'bad', text: expect.stringContaining('trades with the buyers') })
+    expect(act(s, { kind: 'lane', lane: 2 }).note).toMatchObject({ tone: 'bad', text: expect.stringContaining('higher bid goes first') })
+    s = act(s, { kind: 'lane', lane: 1 })
+    expect(act(s, { kind: 'serve', lane: 1, id: 5 }).note?.text).toContain('Kim came first')
+    s = act(s, { kind: 'serve', lane: 1, id: 1 })
+    s = act(act(s, { kind: 'lane', lane: 1 }), { kind: 'serve', lane: 1, id: 5 })
+    expect(s.fills).toEqual([
+      { price: 100, id: 1, qty: 2 },
+      { price: 100, id: 5, qty: 1 },
+    ])
+    expect(names(s, 1)).toEqual(['Tia:1'])
+    expect(names(s, 2)).toEqual(['Sam:3'])
+    expect(s.prompt).toBe('done')
   })
 })
