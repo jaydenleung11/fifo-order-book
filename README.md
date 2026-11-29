@@ -13,30 +13,91 @@ number and size, and a small trader. New limit orders slide onto the **tail** of
 (`enqueue`, O(1)). Market orders arrive in the middle, each with a size and a patience ring. You
 fill them by tapping the **head** chip of the best-priced lane (`dequeue`, O(1)).
 
+## Learn mode
+
+New players start with **New here? Learn** at the top of the menu: three short, untimed
+lessons with no prior knowledge needed. They begin with an ordinary line of people and only name
+the rules (FIFO, price-time priority) after the player has already used them.
+
+| Lesson | What the player does |
+| --- | --- |
+| 1. One line | Brings in the next arrival and chooses where they stand (front or back), then picks who is served next, twice. Ends with "first in, first out: FIFO". |
+| 2. Partial fill | Ana is at the front with 5 shares; a buyer takes 2. Her card now shows 3, she keeps her place, and the player picks who is served next. |
+| 3. Two prices | Routes a new seller (2 shares at $101) to the $101 line. A buyer wants 4: the player picks a price, then a person, for each fill. The right sequence is 2 at $101, then 2 from the older of the two $102 sellers, leaving 1 at the front of the $102 line. Ends with "price-time priority". |
+
+Every step waits for an explicit choice. A wrong choice explains the rule in one sentence and
+leaves the line exactly as it was, so the player retries from the same spot. There is a Restart
+button, a **Bird's-eye** toggle (the same people seen from above; the normal view is the
+default), and keyboard controls: `N` next arrival, `F`/`B` front or back, `1`/`2` a price,
+`Tab` then `Enter` a person, `R` restart.
+
 ## Levels
+
+Each level adds one idea and keeps the ones before it.
 
 | Level | What it adds |
 | --- | --- |
-| 1. One lane | One ask lane. Fill from the head. |
-| 2. Partial fills | Bigger chips and bigger orders. A tap trades min(chip, order still wanted); a chip shrinks and stays at the head until it is used up, so a big order takes several taps. |
-| 3. Price levels | Three bid and three ask lanes. A buy takes from the asks, a sell from the bids. Best price first, then the head of that lane. Afterwards one line names it: price-time priority. |
-| 4. FIFO vs LIFO | The identical order sequence from level 3 (same seed), but the rule is now LIFO: the newest chip fills first. At the end both rules are replayed on the same orders with your tap times and shown side by side: fairness, longest wait, and how many chips were filled ahead of an older one. |
+| 1. Serve the front | One ask lane. Fill each market order from the head. |
+| 2. Route the orders | Three ask prices. New limit orders wait in an incoming tray; drag each one (or tap it, then tap a price) to the lane for its price, where it joins the tail with an `enqueue O(1)` tag. A wrong lane is a mistake and the ticket stays in the tray; a ticket left too long joins late. After this level one screen names the rule: price-time priority. |
+| 3. Rush | Both sides, three prices each, and two or three market orders at once, each with its own size and patience ring. Pick an order (tap it, or drag it onto a lane), then fill it from the best price. Big orders take several partial fills. |
+| 4. Cancels | Some chips start flashing: their trader wants to leave. Tap one in time to remove it. Taking a chip out of the middle of a lane is tagged `cancel: walk the lane O(n)`, unlike head or tail (`O(1)`). A missed cancel costs points. |
+| 5. Market news | News shocks drop a crowd of orders into the book at once. **Halt** stops arrivals for 4 seconds, costs 30 points, then cools down for 12 seconds. The shop's upgrades work here. |
 
-**Mistakes.** Tapping a chip that is not the head is a *queue jump*: an `✕ queue jump O(n)` tag,
+**After a level** the summary offers **FIFO vs LIFO**: the same orders are replayed by the
+same bot under both rules and shown side by side (fairness, longest wait, and how many chips
+were filled ahead of an older one).
+
+**Endless.** Level 5's book, with arrivals that keep speeding up. Five missed market orders end
+the run; the best score is kept.
+
+**Shop.** Opens once level 4 has a star. Points earned in every run go into a bank, to spend on:
+- **Auto-clerk** (300 / 600 / 900): a small matching engine that dequeues the head of the best
+  lane on its own, every 3, 2 or 1.3 seconds.
+- **Extra lane** (400): one more, worse, price on each side.
+- **Peek** (250): shows the next three arrivals.
+
+Upgrades apply in level 5 and Endless.
+
+**Trader mode.** The other side of the counter: buy (or sell) 12 shares before the bell. Tap a
+price to rest an order of the chosen size. A better price sits in a line that fills sooner but
+costs more per share; each price shows a rough time to fill. Your chip shows its place in line
+(`#4`), which moves up as market orders eat the book and back if a better-priced order arrives.
+**Now** buys at once at $101; whatever is left at the bell costs $103. Stars depend on the
+average price against $100.
+
+**Speed.** Calm, Normal or Rush hour on the menu: the same orders, played slower or faster.
+
+**Mistakes.** Filling a chip that is not the head is a *queue jump*: an `✕ queue jump O(n)` tag,
 −25 points, the combo resets, and every chip that was skipped turns angry (frown, brows, steam).
-Tapping a lane at a worse price is a *price violation* (`✕ worse price`), and the traders at the
-better price turn angry. Mistakes always carry a shape or icon (✕, the angry face, a red tape
-entry with ✕), never colour alone. Bids point up and asks point down and are hatched.
+Filling from a worse price is a *price violation* (`✕ worse price`). A wrong lane in routing,
+a late ticket, a missed cancel and a missed market order also lose points. Each mistake gets a
+shape or icon (✕, the angry face, a red tape entry), a short shake and a buzz on phones, never
+colour alone. Bids point up and asks point down and are hatched.
 
 **Scoring.** 10 points per correct fill, times a combo multiplier that grows by ×1 every 4
-correct fills (up to ×4). A market order that runs out of patience costs 10 points. The fairness
-meter is the share of fills that took the oldest chip at the best price. Stars: 1 for finishing,
-1 for at least 90% fairness with at most one missed order, 1 for the level's score target.
+correct fills (up to ×4). Routing +5 (wrong lane −15, late −5), cancel +10 (missed −15), a
+missed market order −10, Halt −30, an auto-clerk fill +5. Points float up next to the score.
+The fairness meter is the share of fills that took the oldest chip at the best price. Stars: 1
+for finishing, 1 for at least 90% fairness with at most one missed order, 1 for the level's
+score target. Stars, the bank, upgrades, the Endless best and the speed setting are saved in
+this browser only.
 
-**Controls.** Tap or click a chip. Space or Enter fills by the rule at the best price. Keys
-`1` `2` `3` fill from a lane (1 is the best price). `P` or `Esc` pauses, and the game pauses
-when the tab is hidden. Sound is synthesized (no files) and has a mute button. "How it works"
-starts collapsed. Animations follow `prefers-reduced-motion`. Tested at 1366×820 and 375×812.
+**Controls.** Tap or click chips, tickets and prices; drag tickets and market orders onto a lane.
+
+| Key | Arcade | Trader mode |
+| --- | --- | --- |
+| `Space` / `Enter` | fill the selected order by the rule at the best price | |
+| `1`–`9` | route the selected ticket, or fill from that lane | rest an order at that price |
+| `T` / `M` | select the next ticket / market order | |
+| `C` | process the oldest cancel | |
+| `H` | Halt (level 5 and Endless) | |
+| `+` / `-` | | order size |
+| `N` / `X` | | buy now / pull your order |
+| `P` / `Esc` | pause | pause |
+
+The game pauses when the tab is hidden. Sound is synthesized (no files) and has a mute button.
+"How it works" starts collapsed. Animations follow `prefers-reduced-motion`. Tested at 1366×820
+and 375×812.
 
 ## How it is built
 
@@ -47,24 +108,38 @@ src/engine/            pure TypeScript, no React or DOM
   levels.ts            level settings and scriptFor(): the seeded order sequence
   rng.ts               Mulberry32 seeded random numbers
   match.ts             Match: the game as a simulation. advance(t) runs the clock
-                       (limit arrivals, market arrivals, patience); tap(t, lane, chip)
-                       fills. Every tap goes into an input log and every change into an
-                       event log. replay() rebuilds a game from its inputs; autoplay()
-                       runs the FIFO/LIFO comparison.
-  match.test.ts        Vitest: FIFO order, queue jumps, partial fills, multi-lane
-                       price-time priority, LIFO vs FIFO on identical orders, replay
+                       (arrivals, the tray, cancels, news, patience, the auto-clerk);
+                       tap, route, cancel and halt are the player's actions. Every action
+                       goes into an input log and every change into an event log.
+                       replay() rebuilds a game from its inputs; autoplay() runs the
+                       FIFO/LIFO comparison.
+  trader.ts            TraderGame: Trader mode, with queue position, time-to-fill
+                       estimate and its own replay
+  lesson.ts            Learn mode: the three scripted lessons; act(state, action)
+                       returns the next state, or the same state with a one-line rule
+                       on a wrong choice
+  lesson.test.ts       Vitest for every lesson, right and wrong choices
+  match.test.ts        Vitest: FIFO order, queue jumps, partial fills, routing,
+                       mid-lane cancels, several market orders, news and Halt, the
+                       auto-clerk, Endless, LIFO vs FIFO on identical orders, replay
+  trader.test.ts       Vitest: queue position, fills, time to fill, the bell, replay
   orderBook.ts         the original Version 1 order book engine (still tested)
   session.ts           Version 1's event-log cursor
   engine.test.ts       Vitest for the Version 1 engine
 src/game/              React UI
-  Game.tsx             screens: menu, intro, play, summary, reveal, compare
-  Play.tsx             game clock, frame loop, keyboard, HUD
-  Board.tsx            lanes, chips, head/tail markers, market order, op tags, tape
-  art/Trader.tsx       trader portraits drawn in SVG, three moods
+  Game.tsx             screens: menu, learn, intro, play, summary, reveal, compare,
+                       shop, Trader mode
+  progress.ts          saved stars, bank, upgrades and settings (localStorage)
+  Learn.tsx            Learn mode: lesson tabs, lines, people, feedback, bird's-eye view
+  Play.tsx             game clock, frame loop, keyboard, HUD, Halt
+  Board.tsx            tray, lanes, chips, head/tail markers, market orders, drag and
+                       drop, op tags, tape
+  TraderMode.tsx       Trader mode screen
+  art/Trader.tsx       trader portraits drawn in SVG, three moods, plus a top-down view
   sound.ts             Web Audio cues
 ```
 
-The game is deterministic: orders come from a seeded script, and every tap is logged with its
+The game is deterministic: orders come from a seeded script, and every action is logged with its
 game-clock time, so `replay(level, inputs)` rebuilds exactly the same game and event log.
 
 Stack: Vite 8, React 19, TypeScript, Tailwind CSS 4, Motion, Lucide icons, Vitest, and
