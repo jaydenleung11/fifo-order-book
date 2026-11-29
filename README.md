@@ -15,9 +15,9 @@ fill them by tapping the **head** chip of the best-priced lane (`dequeue`, O(1))
 
 ## Learn mode
 
-New players start with **New here? Learn** at the top of the menu: six short, untimed
+New players start with **New here? Learn** at the top of the menu: seven short, untimed
 lessons with no prior knowledge needed. They begin with an ordinary line of people and only name
-the rules (FIFO, price-time priority, bids and asks, limit orders) after the player has already used them.
+the rules (FIFO, price-time priority, bids and asks, limit orders, cancellations) after the player has already used them.
 
 | Lesson | What the player does |
 | --- | --- |
@@ -27,6 +27,7 @@ the rules (FIFO, price-time priority, bids and asks, limit orders) after the pla
 | 4. Two prices | Routes a new seller (2 shares at $101) to the $101 line. A buyer wants 4: the player picks a price, then a person, for each fill. The right sequence is 2 at $101, then 2 from the older of the two $102 sellers, leaving 1 at the front of the $102 line. Ends with "price-time priority". |
 | 5. Bids and asks | Buyers now wait too. A buyer (Tia, 2 at $100) goes to the $100 bid line and a seller (Lena, 1 at $102) to the $102 ask line. Then a seller wants to sell 3: the player picks the highest bid ($100, not $99), and within it Kim before Tia. Kim buys 2, Tia buys 1 and keeps her place with 1 left. |
 | 6. Limit orders | Max wants to buy 4 but pays at most $102. He takes 1 at $101 and 2 at $102; the $103 seller is too expensive, so his last share waits in line as a new $102 bid. Then Zoe wants to sell 1 for at least $102: she trades with Max, not with the $100 bid. Waiting in line too early, or trading past the limit, is explained. |
+| 7. Cancellations | Ben, second in line, cancels: the player takes him out of the middle, and Ana, Cara and Dev keep their order. A buyer wants 3: Ana sells 2, then Cara (not Dev) sells 1. Cara then cancels her last 2; the share she already sold stays sold. Ends with why a real order book needs more than a plain queue: it must remove orders from the middle. |
 
 Every step waits for an explicit choice. A wrong choice explains the rule in one sentence and
 leaves the line exactly as it was, so the player retries from the same spot. There is a Restart
@@ -119,7 +120,7 @@ src/engine/            pure TypeScript, no React or DOM
                        FIFO/LIFO comparison.
   trader.ts            TraderGame: Trader mode, with queue position, time-to-fill
                        estimate and its own replay
-  lesson.ts            Learn mode: the six scripted lessons; act(state, action)
+  lesson.ts            Learn mode: the seven scripted lessons; act(state, action)
                        returns the next state, or the same state with a one-line rule
                        on a wrong choice
   lesson.test.ts       Vitest for every lesson, right and wrong choices

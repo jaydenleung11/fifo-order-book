@@ -201,3 +201,35 @@ describe('Learn 6: limit orders', () => {
     expect(s.prompt).toBe('done')
   })
 })
+
+describe('Learn 7: cancellations', () => {
+  it('a cancel removes one order from the middle and keeps everyone else in order', () => {
+    let s = startLesson(7)
+    expect(s.prompt).toBe('cancel')
+    const wrong = act(s, { kind: 'cancel', lane: 0, id: 1 })
+    expect(wrong.note).toMatchObject({ tone: 'bad', text: expect.stringContaining('Only Ben cancelled') })
+    expect(wrong.lanes).toEqual(s.lanes)
+    // Serving is not a choice at a cancel step.
+    expect(act(s, { kind: 'serve', lane: 0, id: 1 })).toBe(s)
+    s = act(s, { kind: 'cancel', lane: 0, id: 2 })
+    expect(names(s)).toEqual(['Ana:2', 'Cara:3', 'Dev:1'])
+    expect(s.prompt).toBe('serve')
+    s = act(s, { kind: 'serve', lane: 0, id: 1 })
+    // Cara moved up but is still ahead of Dev.
+    expect(act(s, { kind: 'serve', lane: 0, id: 4 }).note?.tone).toBe('bad')
+    s = act(s, { kind: 'serve', lane: 0, id: 3 })
+    expect(names(s)).toEqual(['Cara:2', 'Dev:1'])
+    expect(s.prompt).toBe('cancel')
+  })
+
+  it('cancelling a partly filled order keeps the trade that already happened', () => {
+    let s = act(startLesson(7), { kind: 'cancel', lane: 0, id: 2 })
+    s = act(act(s, { kind: 'serve', lane: 0, id: 1 }), { kind: 'serve', lane: 0, id: 3 })
+    s = act(s, { kind: 'cancel', lane: 0, id: 3 })
+    expect(s.note).toMatchObject({ tone: 'ok', text: expect.stringContaining('Cara already sold 1') })
+    expect(names(s)).toEqual(['Dev:1'])
+    s = act(s, { kind: 'serve', lane: 0, id: 4 })
+    expect(s.prompt).toBe('done')
+    expect(s.fills.map((x) => x.id)).toEqual([1, 3, 4])
+  })
+})

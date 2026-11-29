@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Check, DoorOpen, HandCoins, Hourglass, RotateCcw, ScanEye, ShoppingBag, User, UserPlus, X } from 'lucide-react'
-import { LESSONS, act, sideOf, startLesson, type LessonAction, type LessonLane, type LessonState, type Person, type Side, type Taker } from '@/engine/lesson'
+import { LESSONS, act, cancelling, sideOf, startLesson, type LessonAction, type LessonLane, type LessonState, type Person, type Side, type Taker } from '@/engine/lesson'
 import { Trader } from './art/Trader'
 import { buzz, sfx } from './sound'
 
 /**
- * Learn mode: six untimed, scripted lessons. Every step waits for an
+ * Learn mode: seven untimed, scripted lessons. Every step waits for an
  * explicit choice. A wrong choice explains the rule in one sentence and
  * leaves the line exactly as it was, so the player tries again.
  *
@@ -245,6 +245,11 @@ function promptText(s: LessonState): string {
     return a.side === 'bid' ? `${a.name} wants to buy ${a.shares} at $${a.price}. Which line?` : `${a.name} wants to sell ${a.shares} at $${a.price}. Which line?`
   }
   if (s.prompt === 'peek') return 'A buyer only asks who sells next, and how many. Find out without serving anyone.'
+  if (s.prompt === 'cancel') {
+    const c = cancelling(s)
+    const sold = c ? s.fills.some((x) => x.id === c.id) : false
+    return sold ? `${c?.name} cancels what is left. Take that order out of the line.` : `${c?.name} cancels. Take ${c?.name}’s order out of the line.`
+  }
   if (s.prompt === 'empty') return 'A new buyer wants 1 share. What now?'
   const b = s.buyer!
   const want = b.want - b.got
@@ -286,7 +291,7 @@ function laneState({ lane, i, s, sided }: LaneProps) {
     serving,
     picked: s.pickedLane === i,
     // At the peek prompt people stay clickable, so serving by mistake gets its explanation.
-    clickable: serving || s.prompt === 'peek',
+    clickable: serving || s.prompt === 'peek' || s.prompt === 'cancel',
     emptyAsk: s.prompt === 'empty',
     name: `$${lane.price}${sided ? (side === 'bid' ? ' bid' : ' ask') : ''} line`,
   }
@@ -347,7 +352,7 @@ function SideLane(props: LaneProps) {
                 exit={{ y: -24, opacity: 0, transition: { duration: 0.25 } }}
                 transition={{ type: 'spring', stiffness: 420, damping: 34 }}
               >
-                <PersonCard p={p} peeked={peeked} onClick={clickable ? () => go({ kind: 'serve', lane: i, id: p.id }) : undefined} label={personLabel(p, k, peeked)} />
+                <PersonCard p={p} peeked={peeked} onClick={clickable ? () => go({ kind: s.prompt === 'cancel' ? 'cancel' : 'serve', lane: i, id: p.id }) : undefined} label={personLabel(p, k, peeked)} />
               </motion.div>
             )
           })}
@@ -409,7 +414,7 @@ function FirstPersonLane(props: LaneProps) {
                   className="relative"
                 >
                   <div style={{ zoom }}>
-                    <PersonCard p={p} peeked={peeked} onClick={clickable ? () => go({ kind: 'serve', lane: i, id: p.id }) : undefined} label={personLabel(p, k, peeked)} />
+                    <PersonCard p={p} peeked={peeked} onClick={clickable ? () => go({ kind: s.prompt === 'cancel' ? 'cancel' : 'serve', lane: i, id: p.id }) : undefined} label={personLabel(p, k, peeked)} />
                   </div>
                 </motion.div>
               )

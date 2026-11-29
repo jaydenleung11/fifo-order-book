@@ -1,5 +1,5 @@
 /**
- * Learn mode: six short, untimed, scripted lessons. Pure and immutable:
+ * Learn mode: seven short, untimed, scripted lessons. Pure and immutable:
  * act(state, action) returns the next state. A wrong choice returns the
  * same position with a one-sentence note on the rule, so the player
  * retries from exactly where they were.
@@ -9,7 +9,8 @@
  * incoming buyer takes shares from them; lesson 5 adds buyers, and an
  * incoming seller takes from the bids. Lesson 6 gives the incoming order a
  * limit: it trades only at its price or better, and whatever is left waits
- * in the book at the limit price.
+ * in the book at the limit price. Lesson 7 cancels waiting orders, from
+ * the middle of a line as well as the front.
  */
 export type Side = 'ask' | 'bid'
 
@@ -32,7 +33,7 @@ export interface LessonLane {
   people: Person[]
 }
 
-export type Prompt = 'arrive' | 'place' | 'route' | 'serve' | 'peek' | 'empty' | 'done'
+export type Prompt = 'arrive' | 'place' | 'route' | 'serve' | 'peek' | 'empty' | 'cancel' | 'done'
 
 type Step =
   | { prompt: 'arrive'; person: Person }
@@ -45,6 +46,8 @@ type Step =
   | { prompt: 'peek' }
   /** A buyer arrives while the line is empty: the only right move is to wait. */
   | { prompt: 'empty'; want: number }
+  /** A waiting order (by arrival number) cancels: take it out of the line, wherever it is. */
+  | { prompt: 'cancel'; id: number }
 
 /** A named incoming order (limit order lessons). */
 export interface Who {
@@ -89,6 +92,8 @@ export type LessonAction =
   | { kind: 'wait' }
   /** Leave what is left of a limit order waiting in the book at its limit price. */
   | { kind: 'rest' }
+  /** Take a waiting order out of the line. */
+  | { kind: 'cancel'; lane: number; id: number }
 
 interface Script {
   title: string
@@ -166,6 +171,18 @@ export const LESSONS: Script[] = [
     ],
     outro: 'A limit order trades only at its price or better. Whatever is left waits in the book at that price, at the back of the line like everyone else.',
   },
+  {
+    title: 'Cancellations',
+    lanes: [{ price: 101, people: [p(1, 'Ana', 2, 3), p(2, 'Ben', 1, 0), p(3, 'Cara', 3, 6), p(4, 'Dev', 1, 1)] }],
+    steps: [
+      { prompt: 'cancel', id: 2 },
+      { prompt: 'serve', want: 3 },
+      { prompt: 'cancel', id: 3 },
+      { prompt: 'serve', want: 1 },
+    ],
+    outro:
+      'A cancelled order just leaves, and everyone behind keeps their order. A plain queue can only remove from the front, so a real order book also needs a fast way to take an order out of the middle.',
+  },
 ]
 
 const cap = (t: string) => t[0].toUpperCase() + t.slice(1)
@@ -183,6 +200,7 @@ function enter(s: LessonState): LessonState {
   }
   if (step.prompt === 'empty') return { ...s, prompt: 'empty', buyer: { want: step.want, got: 0, from: 'ask' }, pickedLane: null }
   if (step.prompt === 'peek') return { ...s, prompt: 'peek', buyer: null, pickedLane: null }
+  if (step.prompt === 'cancel') return { ...s, prompt: 'cancel', buyer: null, pickedLane: null }
   return { ...s, prompt: 'arrive', buyer: null, pickedLane: null }
 }
 
@@ -228,9 +246,31 @@ function best(s: LessonState, side: Side): number {
   return at
 }
 
+/** The waiting person who cancels at a cancel step. */
+export function cancelling(s: LessonState): Person | null {
+  const step = LESSONS[s.lesson - 1].steps[s.step]
+  if (s.prompt !== 'cancel' || step?.prompt !== 'cancel') return null
+  for (const l of s.lanes) for (const x of l.people) if (x.id === step.id) return x
+  return null
+}
+
 export function act(s: LessonState, a: LessonAction): LessonState {
   if (s.prompt === 'done') return s
   const step = LESSONS[s.lesson - 1].steps[s.step]
+
+  if (a.kind === 'cancel') {
+    const target = cancelling(s)
+    const chosen = s.lanes[a.lane]?.people.find((x) => x.id === a.id)
+    if (!target || !chosen) return s
+    if (chosen !== target) return bad(s, `Only ${target.name} cancelled, so ${chosen.name} stays in line and keeps the same place.`)
+    const lanes = s.lanes.map((l, i) => (i === a.lane ? { ...l, people: l.people.filter((x) => x.id !== a.id) } : l))
+    const sold = s.fills.filter((x) => x.id === a.id).reduce((n, x) => n + x.qty, 0)
+    const text = sold
+      ? `${target.name} already sold ${sold}, and that trade stands; only the ${target.shares} still waiting ${target.shares === 1 ? 'is' : 'are'} cancelled.`
+      : `${target.name}'s order is cancelled and leaves the line. Everyone behind moves up, in the same order.`
+    return enter({ ...s, lanes, step: s.step + 1, peeked: null, note: { tone: 'ok', text } })
+  }
+  if (s.prompt === 'cancel') return s
 
   if (a.kind === 'peek') {
     const line = s.lanes[a.lane]
