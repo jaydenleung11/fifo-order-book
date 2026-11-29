@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Check, DoorOpen, Eye, RotateCcw, ShoppingBag, UserPlus, X } from 'lucide-react'
+import { Check, DoorOpen, Eye, Hourglass, RotateCcw, ScanEye, ShoppingBag, UserPlus, X } from 'lucide-react'
 import { LESSONS, act, startLesson, type LessonAction, type LessonState, type Person } from '@/engine/lesson'
 import { Trader, TraderTop } from './art/Trader'
 import { buzz, sfx } from './sound'
 
 /**
- * Learn mode: three untimed, scripted lessons. Every step waits for an
+ * Learn mode: four untimed, scripted lessons. Every step waits for an
  * explicit choice. A wrong choice explains the rule in one sentence and
  * leaves the line exactly as it was, so the player tries again.
  */
@@ -37,8 +37,14 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
     setS(n)
   }
   const restart = () => setS(startLesson(lesson))
+  const multi = s.lanes.length > 1
+  const script = LESSONS[lesson - 1]
+  // Peek and Wait are offered at every serving step of the lesson that teaches them,
+  // so choosing one is a real decision rather than a hint.
+  const peekable = script.steps.some((st) => st.prompt === 'peek')
+  const asking = peekable && (s.prompt === 'peek' || s.prompt === 'serve' || s.prompt === 'empty')
 
-  // Keys: N next arrival, F/B front or back, 1-9 a price lane, R restart.
+  // Keys: N next arrival, F/B front or back, P peek, W wait, 1-9 a price lane, R restart.
   // Space and Enter press whichever chip or button has focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -48,6 +54,8 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
       else if (k === 'f' && s.prompt === 'place') go({ kind: 'place', end: 'front' })
       else if (k === 'b' && s.prompt === 'place') go({ kind: 'place', end: 'back' })
       else if (k === 'r') restart()
+      else if (k === 'p' && peekable) go({ kind: 'peek', lane: 0 })
+      else if (k === 'w' && peekable) go({ kind: 'wait' })
       else if (/^[1-9]$/.test(k) && s.lanes.length > 1) {
         const lane = Number(k) - 1
         if (s.prompt === 'route') go({ kind: 'route', lane })
@@ -57,9 +65,6 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
-
-  const multi = s.lanes.length > 1
-  const script = LESSONS[lesson - 1]
 
   return (
     <div className="flex flex-col gap-3">
@@ -114,6 +119,16 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
               <kbd className="rounded bg-ink px-1 text-[11px] text-paper">N</kbd>
             </button>
           )}
+          {asking && (
+            <div className="flex flex-wrap gap-2">
+              <ChoiceButton onClick={() => go({ kind: 'peek', lane: 0 })} icon={<ScanEye className="size-5" strokeWidth={2.6} aria-hidden="true" />} hint="P">
+                Peek at the front
+              </ChoiceButton>
+              <ChoiceButton onClick={() => go({ kind: 'wait' })} icon={<Hourglass className="size-5" strokeWidth={2.6} aria-hidden="true" />} hint="W">
+                Wait
+              </ChoiceButton>
+            </div>
+          )}
           <AnimatePresence>
             {s.arriving && (
               <motion.div key={s.arriving.id} initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ opacity: 0, scale: 0.8 }} className="flex items-center gap-2">
@@ -130,6 +145,9 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
             const routeHere = s.prompt === 'route'
             const picked = s.pickedLane === i
             const serving = s.prompt === 'serve'
+            // At the peek prompt people stay clickable, so serving by mistake gets its explanation.
+            const clickable = serving || s.prompt === 'peek'
+            const emptyAsk = s.prompt === 'empty'
             return (
               <div key={lane.price} className={`flex items-stretch gap-1.5 rounded-2xl border-2 p-1.5 sm:gap-2 sm:p-2 ${picked ? 'border-ink bg-gold/30' : 'border-ink/20 bg-ask-soft/50'}`}>
                 {multi && (
@@ -148,7 +166,18 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
                   </button>
                 )}
                 <div className="flex min-w-0 flex-1 items-end gap-1.5 overflow-x-auto pb-1 pt-3 sm:gap-2">
-                  <EndMark end="front" active={s.prompt === 'place'} onClick={() => go({ kind: 'place', end: 'front' })} />
+                  <EndMark
+                    end="front"
+                    active={s.prompt === 'place' || emptyAsk}
+                    hint={s.prompt === 'place'}
+                    label={emptyAsk ? 'Serve the front of the line' : undefined}
+                    onClick={() => go(emptyAsk ? { kind: 'serve', lane: i, id: -1 } : { kind: 'place', end: 'front' })}
+                  />
+                  {lane.people.length === 0 && (
+                    <span className="flex flex-1 items-center justify-center self-stretch rounded-xl border-2 border-dashed border-ink/30 px-2 font-sign text-base text-ink-soft">
+                      Empty line
+                    </span>
+                  )}
                   <AnimatePresence initial={false} mode="popLayout">
                     {lane.people.map((p, k) => (
                       <motion.div
@@ -162,8 +191,9 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
                         <PersonCard
                           p={p}
                           top={top}
-                          onClick={serving ? () => go({ kind: 'serve', lane: i, id: p.id }) : undefined}
-                          label={`${p.name}, number ${p.id} in arrival order, ${p.shares} ${p.shares === 1 ? 'share' : 'shares'}${k === 0 ? ', at the front' : ''}`}
+                          peeked={s.peeked?.lane === i && s.peeked.id === p.id}
+                          onClick={clickable ? () => go({ kind: 'serve', lane: i, id: p.id }) : undefined}
+                          label={`${p.name}, number ${p.id} in arrival order, ${p.shares} ${p.shares === 1 ? 'share' : 'shares'}${k === 0 ? ', at the front' : ''}${s.peeked?.lane === i && s.peeked.id === p.id ? ', just peeked at' : ''}`}
                         />
                       </motion.div>
                     ))}
@@ -171,6 +201,7 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
                   <EndMark
                     end="back"
                     active={s.prompt === 'place' || routeHere}
+                    hint={s.prompt === 'place'}
                     label={routeHere ? `Send to the back of the $${lane.price} line` : undefined}
                     onClick={() => go(routeHere ? { kind: 'route', lane: i } : { kind: 'place', end: 'back' })}
                   />
@@ -208,7 +239,7 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
       </div>
 
       <p className="px-1 text-sm text-ink-soft">
-        Tap a person or a spot to choose. Keys: <Kbd>N</Kbd> next arrival, <Kbd>F</Kbd>/<Kbd>B</Kbd> front or back, <Kbd>1</Kbd>–<Kbd>2</Kbd> price, <Kbd>Tab</Kbd> then <Kbd>Enter</Kbd> a person, <Kbd>R</Kbd> restart.
+        Tap a person or a spot to choose. Keys: <Kbd>N</Kbd> next arrival, <Kbd>F</Kbd>/<Kbd>B</Kbd> front or back, {peekable && (<><Kbd>P</Kbd> peek, <Kbd>W</Kbd> wait, </>)}<Kbd>1</Kbd>–<Kbd>2</Kbd> price, <Kbd>Tab</Kbd> then <Kbd>Enter</Kbd> a person, <Kbd>R</Kbd> restart.
       </p>
     </div>
   )
@@ -220,6 +251,8 @@ function promptText(s: LessonState): string {
   if (s.prompt === 'arrive') return s.lanes.length > 1 ? 'A new seller is on the way.' : 'Someone new wants to sell. Bring them in.'
   if (s.prompt === 'place') return `Where does ${s.arriving?.name} stand: front or back?`
   if (s.prompt === 'route') return `${s.arriving?.name} asks $${s.arriving?.price}. Which line?`
+  if (s.prompt === 'peek') return 'A buyer only asks who sells next, and how many. Find out without serving anyone.'
+  if (s.prompt === 'empty') return 'A new buyer wants 1 share. What now?'
   const b = s.buyer!
   const want = b.want - b.got
   if (s.lanes.length > 1) {
@@ -235,13 +268,13 @@ function Kbd({ children }: { children: React.ReactNode }) {
 }
 
 /** The front (where people are served) or the back (where new people join). */
-function EndMark({ end, active, label, onClick }: { end: 'front' | 'back'; active: boolean; label?: string; onClick: () => void }) {
+function EndMark({ end, active, hint, label, onClick }: { end: 'front' | 'back'; active: boolean; hint?: boolean; label?: string; onClick: () => void }) {
   const front = end === 'front'
   const inner = (
     <>
       {front ? <DoorOpen className="size-5" strokeWidth={2.6} aria-hidden="true" /> : <UserPlus className="size-5" strokeWidth={2.6} aria-hidden="true" />}
       <span className="font-sign text-sm leading-none">{front ? 'Front' : 'Back'}</span>
-      {active && <kbd className="rounded bg-ink px-1 text-[10px] text-paper">{front ? 'F' : 'B'}</kbd>}
+      {active && hint && <kbd className="rounded bg-ink px-1 text-[10px] text-paper">{front ? 'F' : 'B'}</kbd>}
     </>
   )
   const cls = `flex w-[42px] shrink-0 sm:w-[58px] flex-col items-center justify-center gap-1 self-stretch rounded-xl border-2 ${front ? 'order-first' : ''}`
@@ -275,7 +308,20 @@ function BuyerCard({ want, got }: { want: number; got: number }) {
   )
 }
 
-function PersonCard({ p, top, showPrice, onClick, label }: { p: Person; top: boolean; showPrice?: boolean; onClick?: () => void; label?: string }) {
+function ChoiceButton({ onClick, icon, hint, children }: { onClick: () => void; icon: React.ReactNode; hint: string; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-12 items-center gap-2 rounded-2xl border-[3px] border-ink bg-paper px-4 font-sign text-xl shadow-[0_4px_0_var(--ink)] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:bg-bg-hi active:translate-y-1 active:shadow-none"
+    >
+      {icon} {children}
+      <kbd className="rounded bg-ink px-1 text-[11px] text-paper">{hint}</kbd>
+    </button>
+  )
+}
+
+function PersonCard({ p, top, showPrice, peeked, onClick, label }: { p: Person; top: boolean; showPrice?: boolean; peeked?: boolean; onClick?: () => void; label?: string }) {
   const body = top ? (
     <>
       <span className="block size-12">
@@ -297,7 +343,16 @@ function PersonCard({ p, top, showPrice, onClick, label }: { p: Person; top: boo
     </>
   )
   const cls = `relative flex shrink-0 flex-col items-center gap-1 rounded-2xl border-[3px] border-ink bg-paper px-2 pb-2 pt-3 shadow-[0_3px_0_var(--ink)] ${top ? 'w-[58px] sm:w-[64px]' : 'w-[72px] sm:w-[86px]'}`
-  const badge = <span className="absolute -left-2 -top-2.5 grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1 font-sign text-xs text-paper">#{p.id}</span>
+  const badge = (
+    <>
+      <span className="absolute -left-2 -top-2.5 grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1 font-sign text-xs text-paper">#{p.id}</span>
+      {peeked && (
+        <span className="absolute -right-2 -top-2.5 flex items-center gap-0.5 rounded-full border-2 border-ink bg-gold px-1.5 font-sign text-xs leading-5">
+          <ScanEye className="size-3.5" strokeWidth={2.6} aria-hidden="true" /> Peek
+        </span>
+      )}
+    </>
+  )
   if (!onClick)
     return (
       <div className={cls} aria-label={label}>

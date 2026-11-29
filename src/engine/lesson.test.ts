@@ -49,11 +49,11 @@ describe('Learn 2: partial fill', () => {
   })
 })
 
-describe('Learn 3: two price lanes', () => {
-  const routed = () => act(act(startLesson(3), { kind: 'arrive' }), { kind: 'route', lane: 0 })
+describe('Learn 4: two price lanes', () => {
+  const routed = () => act(act(startLesson(4), { kind: 'arrive' }), { kind: 'route', lane: 0 })
 
   it('routes the arrival to the lane for its price', () => {
-    const s = act(startLesson(3), { kind: 'arrive' })
+    const s = act(startLesson(4), { kind: 'arrive' })
     expect(s.prompt).toBe('route')
     const wrong = act(s, { kind: 'route', lane: 1 })
     expect(wrong.note?.tone).toBe('bad')
@@ -90,5 +90,42 @@ describe('Learn 3: two price lanes', () => {
     s = act(act(s, { kind: 'lane', lane: 0 }), { kind: 'serve', lane: 0, id: 3 })
     const empty = act(s, { kind: 'lane', lane: 0 })
     expect(empty.note).toMatchObject({ tone: 'bad', text: expect.stringContaining('Nobody') })
+  })
+})
+
+describe('Learn 3: peek and empty', () => {
+  it('peek looks at the front without moving anyone', () => {
+    const s = startLesson(3)
+    expect(s.prompt).toBe('peek')
+    const served = act(s, { kind: 'serve', lane: 0, id: 1 })
+    expect(served.note).toMatchObject({ tone: 'bad', text: expect.stringContaining('only looks') })
+    expect(served.lanes).toEqual(s.lanes)
+    const peeked = act(s, { kind: 'peek', lane: 0 })
+    expect(peeked.note).toMatchObject({ tone: 'ok', text: expect.stringContaining('Ana is at the front with 2 shares') })
+    expect(peeked.peeked).toEqual({ lane: 0, id: 1 })
+    expect(peeked.lanes).toEqual(s.lanes)
+    expect(peeked.prompt).toBe('serve')
+  })
+
+  it('an empty line has no front: the buyer waits, then the first arrival is front and back', () => {
+    let s = act(startLesson(3), { kind: 'peek', lane: 0 })
+    s = act(s, { kind: 'serve', lane: 0, id: 1 })
+    s = act(s, { kind: 'serve', lane: 0, id: 2 })
+    expect(names(s)).toEqual([])
+    expect(s.prompt).toBe('empty')
+    expect(act(s, { kind: 'peek', lane: 0 }).note).toMatchObject({ tone: 'bad', text: expect.stringContaining('no front') })
+    expect(act(s, { kind: 'serve', lane: 0, id: 1 }).note).toMatchObject({ tone: 'bad', text: expect.stringContaining('has to wait') })
+    s = act(s, { kind: 'wait' })
+    expect(s.prompt).toBe('arrive')
+    s = act(act(s, { kind: 'arrive' }), { kind: 'place', end: 'front' })
+    expect(s.note).toMatchObject({ tone: 'ok', text: expect.stringContaining('both the front and the back') })
+    expect(names(s)).toEqual(['Dev:1'])
+    s = act(s, { kind: 'serve', lane: 0, id: 3 })
+    expect(s.prompt).toBe('done')
+  })
+
+  it('waiting is wrong while someone is at the front', () => {
+    const s = act(startLesson(3), { kind: 'peek', lane: 0 })
+    expect(act(s, { kind: 'wait' }).note?.tone).toBe('bad')
   })
 })

@@ -15,7 +15,7 @@ fill them by tapping the **head** chip of the best-priced lane (`dequeue`, O(1))
 
 ## Learn mode
 
-New players start with **New here? Learn** at the top of the menu: three short, untimed
+New players start with **New here? Learn** at the top of the menu: four short, untimed
 lessons with no prior knowledge needed. They begin with an ordinary line of people and only name
 the rules (FIFO, price-time priority) after the player has already used them.
 
@@ -23,12 +23,13 @@ the rules (FIFO, price-time priority) after the player has already used them.
 | --- | --- |
 | 1. One line | Brings in the next arrival and chooses where they stand (front or back), then picks who is served next, twice. Ends with "first in, first out: FIFO". |
 | 2. Partial fill | Ana is at the front with 5 shares; a buyer takes 2. Her card now shows 3, she keeps her place, and the player picks who is served next. |
-| 3. Two prices | Routes a new seller (2 shares at $101) to the $101 line. A buyer wants 4: the player picks a price, then a person, for each fill. The right sequence is 2 at $101, then 2 from the older of the two $102 sellers, leaving 1 at the front of the $102 line. Ends with "price-time priority". |
+| 3. Peek and empty | A buyer only asks who sells next: the player peeks at the front without serving anyone. After the line is served empty, a new buyer arrives; peeking or serving is wrong, and waiting is right. The next seller is then both the front and the back. Ends with "an empty queue has no front". |
+| 4. Two prices | Routes a new seller (2 shares at $101) to the $101 line. A buyer wants 4: the player picks a price, then a person, for each fill. The right sequence is 2 at $101, then 2 from the older of the two $102 sellers, leaving 1 at the front of the $102 line. Ends with "price-time priority". |
 
 Every step waits for an explicit choice. A wrong choice explains the rule in one sentence and
 leaves the line exactly as it was, so the player retries from the same spot. There is a Restart
 button, a **Bird's-eye** toggle (the same people seen from above; the normal view is the
-default), and keyboard controls: `N` next arrival, `F`/`B` front or back, `1`/`2` a price,
+default), and keyboard controls: `N` next arrival, `F`/`B` front or back, `P` peek, `W` wait, `1`/`2` a price,
 `Tab` then `Enter` a person, `R` restart.
 
 ## Levels
@@ -115,7 +116,7 @@ src/engine/            pure TypeScript, no React or DOM
                        FIFO/LIFO comparison.
   trader.ts            TraderGame: Trader mode, with queue position, time-to-fill
                        estimate and its own replay
-  lesson.ts            Learn mode: the three scripted lessons; act(state, action)
+  lesson.ts            Learn mode: the four scripted lessons; act(state, action)
                        returns the next state, or the same state with a one-line rule
                        on a wrong choice
   lesson.test.ts       Vitest for every lesson, right and wrong choices

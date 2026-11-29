@@ -1,5 +1,5 @@
 /**
- * Learn mode: three short, untimed, scripted lessons. Pure and immutable:
+ * Learn mode: four short, untimed, scripted lessons. Pure and immutable:
  * act(state, action) returns the next state. A wrong choice returns the
  * same position with a one-sentence note on the rule, so the player
  * retries from exactly where they were.
@@ -22,9 +22,15 @@ export interface LessonLane {
   people: Person[]
 }
 
-export type Prompt = 'arrive' | 'place' | 'route' | 'serve' | 'done'
+export type Prompt = 'arrive' | 'place' | 'route' | 'serve' | 'peek' | 'empty' | 'done'
 
-type Step = { prompt: 'arrive'; person: Person } | { prompt: 'serve'; want: number }
+type Step =
+  | { prompt: 'arrive'; person: Person }
+  | { prompt: 'serve'; want: number }
+  /** Look at the front of a lane without serving anyone. */
+  | { prompt: 'peek' }
+  /** A buyer arrives while the line is empty: the only right move is to wait. */
+  | { prompt: 'empty'; want: number }
 
 export interface LessonState {
   lesson: number
@@ -36,6 +42,8 @@ export interface LessonState {
   /** Lane chosen for the next fill (lessons with several prices). */
   pickedLane: number | null
   note: { tone: 'ok' | 'bad'; text: string } | null
+  /** The person a peek last looked at (nobody moved). */
+  peeked: { lane: number; id: number } | null
   fills: { price: number; id: number; qty: number }[]
 }
 
@@ -45,6 +53,8 @@ export type LessonAction =
   | { kind: 'route'; lane: number }
   | { kind: 'lane'; lane: number }
   | { kind: 'serve'; lane: number; id: number }
+  | { kind: 'peek'; lane: number }
+  | { kind: 'wait' }
 
 interface Script {
   title: string
@@ -73,6 +83,12 @@ export const LESSONS: Script[] = [
     outro: 'A partial fill: part of an order trades, and the rest keeps its place in line.',
   },
   {
+    title: 'Peek and empty',
+    lanes: [{ price: 101, people: [p(1, 'Ana', 2, 3), p(2, 'Ben', 1, 0)] }],
+    steps: [{ prompt: 'peek' }, { prompt: 'serve', want: 3 }, { prompt: 'empty', want: 1 }, { prompt: 'arrive', person: p(3, 'Dev', 1, 5) }, { prompt: 'serve', want: 1 }],
+    outro: 'Peek looks at the front without removing anyone. An empty queue has no front: check before you serve.',
+  },
+  {
     title: 'Two prices',
     lanes: [
       { price: 101, people: [] },
@@ -88,6 +104,8 @@ function enter(s: LessonState): LessonState {
   const step = script.steps[s.step]
   if (!step) return { ...s, prompt: 'done', buyer: null, pickedLane: null }
   if (step.prompt === 'serve') return { ...s, prompt: 'serve', buyer: { want: step.want, got: 0 }, pickedLane: null }
+  if (step.prompt === 'empty') return { ...s, prompt: 'empty', buyer: { want: step.want, got: 0 }, pickedLane: null }
+  if (step.prompt === 'peek') return { ...s, prompt: 'peek', buyer: null, pickedLane: null }
   return { ...s, prompt: 'arrive', buyer: null, pickedLane: null }
 }
 
@@ -102,6 +120,7 @@ export function startLesson(n: number): LessonState {
     buyer: null,
     pickedLane: null,
     note: null,
+    peeked: null,
     fills: [],
   })
 }
@@ -113,6 +132,32 @@ export function act(s: LessonState, a: LessonAction): LessonState {
   if (s.prompt === 'done') return s
   const step = LESSONS[s.lesson - 1].steps[s.step]
 
+  if (a.kind === 'peek') {
+    const line = s.lanes[a.lane]
+    if (!line) return s
+    if (line.people.length === 0) return bad(s, 'The line is empty, so there is no front to peek at.')
+    const front = line.people[0]
+    const looked: LessonState = {
+      ...s,
+      peeked: { lane: a.lane, id: front.id },
+      note: { tone: 'ok', text: `Peek: ${front.name} is at the front with ${front.shares} ${front.shares === 1 ? 'share' : 'shares'}, and nobody moved.` },
+    }
+    // Peeking is always allowed; it only moves the lesson on when a peek was asked for.
+    return s.prompt === 'peek' ? enter({ ...looked, step: s.step + 1 }) : looked
+  }
+
+  if (a.kind === 'wait') {
+    if (s.prompt === 'empty') return enter({ ...s, step: s.step + 1, note: { tone: 'ok', text: 'Right: an empty line has nobody to serve, so the buyer waits for a seller.' } })
+    if (s.prompt === 'serve' || s.prompt === 'peek') return bad(s, `${s.lanes[0].people[0]?.name ?? 'Someone'} is waiting at the front, so there is no need to wait.`)
+    return s
+  }
+
+  if (s.prompt === 'empty' && a.kind === 'serve') return bad(s, 'The line is empty, so there is no front to serve; the buyer has to wait.')
+  if (s.prompt === 'peek' && a.kind === 'serve') {
+    const front = s.lanes[a.lane]?.people[0]
+    return bad(s, `Serving would take ${front?.name ?? 'them'} out of the line; a peek only looks at the front.`)
+  }
+
   if (a.kind === 'arrive') {
     if (s.prompt !== 'arrive' || step.prompt !== 'arrive') return s
     const person = { ...step.person }
@@ -121,10 +166,12 @@ export function act(s: LessonState, a: LessonAction): LessonState {
 
   if (a.kind === 'place') {
     if (s.prompt !== 'place' || !s.arriving) return s
-    if (a.end === 'front') return bad(s, 'Stepping in at the front would push ahead of everyone already waiting, so new arrivals join the back.')
+    const empty = s.lanes[0].people.length === 0
+    if (a.end === 'front' && !empty) return bad(s, 'Stepping in at the front would push ahead of everyone already waiting, so new arrivals join the back.')
     const who = s.arriving
     const lanes = s.lanes.map((l, i) => (i === 0 ? { ...l, people: [...l.people, who] } : l))
-    return enter({ ...s, lanes, arriving: null, step: s.step + 1, note: { tone: 'ok', text: `${who.name} joins the back of the line.` } })
+    const text = empty ? `The line was empty, so ${who.name} is now both the front and the back.` : `${who.name} joins the back of the line.`
+    return enter({ ...s, lanes, arriving: null, peeked: null, step: s.step + 1, note: { tone: 'ok', text } })
   }
 
   if (a.kind === 'route') {
@@ -174,7 +221,7 @@ export function act(s: LessonState, a: LessonAction): LessonState {
       : left > 0
       ? `${front.name} sells ${qty}${price} and still has ${left}, so ${front.name} stays at the front.`
       : `${front.name} sells ${qty}${price} and leaves the line.`
-  const next: LessonState = { ...s, lanes, buyer, fills, pickedLane: null }
+  const next: LessonState = { ...s, lanes, buyer, fills, pickedLane: null, peeked: null }
   if (buyer.got < buyer.want) return { ...next, note: { tone: 'ok', text: `${text} The buyer still wants ${buyer.want - buyer.got}.` } }
   return enter({ ...next, step: s.step + 1, note: { tone: 'ok', text } })
 }
