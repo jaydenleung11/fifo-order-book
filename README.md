@@ -88,6 +88,28 @@ costs more per share; each price shows a rough time to fill. Your chip shows its
 **Now** buys at once at $101; whatever is left at the bell costs $103. Stars depend on the
 average price against $100.
 
+**Sandbox.** A free order book with no clock and no score. Place buy or sell orders, as a limit
+(with a price) or at market, on either side. An order that can trade does so straight away: price
+first (the cheapest ask or the highest bid), then the rule at that price. Whatever a limit order
+does not fill rests in the book, and whatever a market order cannot fill is dropped. Click any
+resting order to cancel it. Switch the rule between **Queue (FIFO)** and **Stack (LIFO)** at any
+time. **Undo** steps back (up to 50 steps) and **Clear** empties the book. A ring marks the order
+that would fill first, and the trade tape lists every trade, in red when it went ahead of older
+orders at the same price.
+
+**Classroom.** Six ready-made books for a projector, each opening in the sandbox with an order
+to try: first come, first served; price before time; walking the book; queue or stack;
+a limit order that crosses; and cancelling from the middle. Two tools for teaching:
+- **Predict** (in the sandbox) stops before each trade and asks which resting order fills
+  first. Click the class's answer to see if it was right, and why.
+- **Share link** copies a link to the book on screen and its rule, e.g.
+  `…/#sandbox=f.s101x2.s101x1.b99x3` (the rule, then each order oldest first). Opening it
+  loads that book. Nothing about the person is in the link.
+
+The **progress card** sums up this browser's stars, missions, Endless best and Trader stars per
+level. Type a name (it is not saved), then **Print** prints only the card, or saves it as a PDF
+to hand in.
+
 **Speed.** Calm, Normal or Rush hour on the menu: the same orders, played slower or faster.
 
 **Mistakes.** Filling a chip that is not the head is a *queue jump*: an `✕ queue jump O(n)` tag,
@@ -141,6 +163,10 @@ src/engine/            pure TypeScript, no React or DOM
   replay.test.ts       Vitest: the recording matches autoplay, LIFO skips, stepping
   missions.ts          three optional missions per level, checked against a Result
   missions.test.ts     Vitest: perfect FIFO play completes them all, each pays once
+  sandbox.ts           the sandbox book: submit() matches price then rule, cancel(),
+                       share-link encode()/decode(), the classroom scenarios
+  sandbox.test.ts      Vitest: FIFO and LIFO fills, price before time, walking the
+                       book, crossing limits, cancels, share links
   trader.ts            TraderGame: Trader mode, with queue position, time-to-fill
                        estimate and its own replay
   lesson.ts            Learn mode: the seven scripted lessons; act(state, action)
@@ -156,10 +182,12 @@ src/engine/            pure TypeScript, no React or DOM
   engine.test.ts       Vitest for the Version 1 engine
 src/game/              React UI
   Game.tsx             screens: menu, learn, intro, play, summary, reveal, compare,
-                       shop, Trader mode
+                       shop, Trader mode, sandbox, classroom; opens #sandbox= links
   progress.ts          saved stars, bank, upgrades, missions and settings (localStorage)
   Learn.tsx            Learn mode: lesson tabs, lines, people, feedback, first-person view
   Replay.tsx           FIFO vs LIFO side-by-side replay: playback, stepping, first difference
+  Sandbox.tsx          the sandbox: order ticket, book, cancel, undo, predict, share
+  Classroom.tsx        classroom scenarios and the printable progress card
   Play.tsx             game clock, frame loop, keyboard, HUD, Halt
   Board.tsx            tray, lanes, chips, head/tail markers, market orders, drag and
                        drop, op tags, tape

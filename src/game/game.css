@@ -172,3 +172,20 @@ body {
   .head-glow-ring, .steam circle, .hurry, .shake, .cancel-flash { animation: none; }
   .op-tag { animation-name: op-fade; }
 }
+
+/* Classroom: printing the progress card prints only the card. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-card,
+  .print-card * {
+    visibility: visible;
+  }
+  .print-card {
+    position: absolute;
+    inset: 0 0 auto 0;
+    border: 0;
+    box-shadow: none;
+  }
+}

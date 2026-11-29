@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   Bot,
   Check,
+  Boxes,
   DoorOpen,
   GraduationCap,
   Eye,
@@ -15,6 +16,7 @@ import {
   Newspaper,
   OctagonPause,
   Pause,
+  Presentation,
   Play as PlayIcon,
   RotateCcw,
   Route,
@@ -35,6 +37,9 @@ import { Play } from './Play'
 import { TraderPlay } from './TraderMode'
 import { Learn } from './Learn'
 import { Replay } from './Replay'
+import { Sandbox } from './Sandbox'
+import { Classroom } from './Classroom'
+import { decode, emptySandbox, type Sandbox as SandboxBook, type Scenario } from '@/engine/sandbox'
 import { Board } from './Board'
 import { Trader } from './art/Trader'
 import { isMuted, setMuted, sfx } from './sound'
@@ -52,6 +57,8 @@ type Screen =
   | { name: 'trader-play'; side: Side; run: number }
   | { name: 'trader-done'; side: Side; result: TraderResult }
   | { name: 'learn'; lesson: number }
+  | { name: 'sandbox'; book: SandboxBook; scenario?: Scenario; key: number }
+  | { name: 'classroom' }
 
 /** Move focus to the main button only with a mouse; on phones it would pop the keyboard or jump the page. */
 const FINE = typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches
@@ -60,8 +67,20 @@ const lvl = (id: number) => (id === ENDLESS.id ? ENDLESS : LEVELS.find((l) => l.
 /** The shop opens once level 4 has a star; its upgrades work in level 5 and Endless. */
 const shopOpen = (p: Progress) => (p.stars[4] ?? 0) > 0
 
+/** A share link (#sandbox=...) opens the sandbox with that book. */
+function firstScreen(): Screen {
+  if (typeof location === 'undefined') return { name: 'menu' }
+  const m = /^#sandbox=(.+)$/.exec(location.hash)
+  const book = m ? decode(decodeURIComponent(m[1])) : null
+  return book ? { name: 'sandbox', book, key: Date.now() } : { name: 'menu' }
+}
+
 export function Game() {
-  const [screen, setScreen] = useState<Screen>({ name: 'menu' })
+  const [screen, setScreen] = useState<Screen>(firstScreen)
+  // Once a share link has opened its book, drop it from the address bar.
+  useEffect(() => {
+    if (location.hash.startsWith('#sandbox=')) history.replaceState(null, '', location.pathname + location.search)
+  }, [])
   const [progress, setProgress] = useState(loadProgress)
   const [muted, setMute] = useState(isMuted)
   const [paused, setPaused] = useState(false)
@@ -224,13 +243,15 @@ export function Game() {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.22 }}
-                className={`w-full ${screen.name === 'learn' || screen.name === 'compare' ? 'max-w-[980px]' : screen.name === 'menu' ? 'max-w-[760px]' : 'max-w-[560px]'}`}
+                className={`w-full ${screen.name === 'learn' || screen.name === 'compare' || screen.name === 'sandbox' ? 'max-w-[980px]' : screen.name === 'menu' || screen.name === 'classroom' ? 'max-w-[760px]' : 'max-w-[560px]'}`}
               >
                 {screen.name === 'menu' && (
                   <Menu
                     progress={progress}
                     onPick={(id) => setScreen({ name: 'intro', level: id })}
                     onLearn={() => setScreen({ name: 'learn', lesson: 1 })}
+                    onSandbox={() => setScreen({ name: 'sandbox', book: emptySandbox(), key: Date.now() })}
+                    onClassroom={() => setScreen({ name: 'classroom' })}
                     onTrader={() => setScreen({ name: 'trader-pick' })}
                     onShop={() => setScreen({ name: 'shop', then: null })}
                     onDifficulty={(d) => save({ ...progress, difficulty: d })}
@@ -238,6 +259,14 @@ export function Game() {
                 )}
                 {screen.name === 'learn' && (
                   <Learn lesson={screen.lesson} onLesson={(n) => setScreen({ name: 'learn', lesson: n })} onPlay={() => setScreen({ name: 'intro', level: 1 })} />
+                )}
+                {screen.name === 'sandbox' && <Sandbox key={screen.key} init={screen.book} scenario={screen.scenario} />}
+                {screen.name === 'classroom' && (
+                  <Classroom
+                    progress={progress}
+                    onOpen={(s) => setScreen({ name: 'sandbox', book: s.book, scenario: s, key: Date.now() })}
+                    onSandbox={() => setScreen({ name: 'sandbox', book: emptySandbox(), key: Date.now() })}
+                  />
                 )}
                 {screen.name === 'intro' && <Intro def={def} upgrades={progress.upgrades} best={progress.endlessBest} done={progress.missions} onStart={() => start(def.id)} />}
                 {screen.name === 'summary' && (
@@ -369,6 +398,8 @@ function Menu({
   progress,
   onPick,
   onLearn,
+  onSandbox,
+  onClassroom,
   onTrader,
   onShop,
   onDifficulty,
@@ -376,6 +407,8 @@ function Menu({
   progress: Progress
   onPick: (id: number) => void
   onLearn: () => void
+  onSandbox: () => void
+  onClassroom: () => void
   onTrader: () => void
   onShop: () => void
   onDifficulty: (d: Difficulty) => void
@@ -443,6 +476,27 @@ function Menu({
           <span className="min-w-0">
             <span className="block font-sign text-xl leading-tight">Shop</span>
             <span className="text-sm tabular-nums text-ink-soft">{open ? `${progress.bank} pts` : 'after level 4'}</span>
+          </span>
+        </button>
+      </div>
+
+      <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+        <button type="button" onClick={onSandbox} className={mode}>
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl border-2 border-ink bg-bid-soft">
+            <Boxes className="size-6" strokeWidth={2.4} />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-sign text-xl leading-tight">Sandbox</span>
+            <span className="text-sm text-ink-soft">Your own book, no clock</span>
+          </span>
+        </button>
+        <button type="button" onClick={onClassroom} className={mode}>
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl border-2 border-ink bg-bid-soft">
+            <Presentation className="size-6" strokeWidth={2.4} />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-sign text-xl leading-tight">Classroom</span>
+            <span className="text-sm text-ink-soft">Books to teach with, progress card</span>
           </span>
         </button>
       </div>
