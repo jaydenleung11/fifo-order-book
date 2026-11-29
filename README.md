@@ -58,6 +58,18 @@ fairness, trade count, skips and longest wait update as it plays. Keys: `Space` 
 `←`/`→` one step, `Shift`+`←`/`→` trade to trade, `D` first difference. The final totals
 (fairness, longest wait, fills ahead of an older chip, fill order) are below the replay.
 
+**Missions.** Each level has three optional missions, shown on its intro card and ticked on the
+summary. They reward how you play, not just the score, and count only on a run with at least one
+star. Each pays its bonus into the shop bank once, and the menu shows how many each level has done.
+
+| Level | Missions (bonus each) |
+|---|---|
+| 1 | No mistakes · reach a 10× combo · no missed orders (60) |
+| 2 | Route 10 tickets with none to the wrong lane · no mistakes · 10× combo (80) |
+| 3 | 15× combo · no missed orders · 100% fair (100) |
+| 4 | Clear every cancel in time · no mistakes · 15× combo (120) |
+| 5 | 25× combo · no missed orders · 100% fair with no mistakes (150) |
+
 **Endless.** Level 5's book, with arrivals that keep speeding up. Five missed market orders end
 the run; the best score is kept.
 
@@ -127,6 +139,8 @@ src/engine/            pure TypeScript, no React or DOM
   replay.ts            record(): the autoplay loop with a book snapshot every step;
                        sideBySide() lines up FIFO and LIFO and finds the first difference
   replay.test.ts       Vitest: the recording matches autoplay, LIFO skips, stepping
+  missions.ts          three optional missions per level, checked against a Result
+  missions.test.ts     Vitest: perfect FIFO play completes them all, each pays once
   trader.ts            TraderGame: Trader mode, with queue position, time-to-fill
                        estimate and its own replay
   lesson.ts            Learn mode: the seven scripted lessons; act(state, action)
@@ -143,7 +157,7 @@ src/engine/            pure TypeScript, no React or DOM
 src/game/              React UI
   Game.tsx             screens: menu, learn, intro, play, summary, reveal, compare,
                        shop, Trader mode
-  progress.ts          saved stars, bank, upgrades and settings (localStorage)
+  progress.ts          saved stars, bank, upgrades, missions and settings (localStorage)
   Learn.tsx            Learn mode: lesson tabs, lines, people, feedback, first-person view
   Replay.tsx           FIFO vs LIFO side-by-side replay: playback, stepping, first difference
   Play.tsx             game clock, frame loop, keyboard, HUD, Halt

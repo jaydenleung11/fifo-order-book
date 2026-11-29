@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeftRight,
   Bot,
+  Check,
   DoorOpen,
   GraduationCap,
   Eye,
@@ -20,11 +21,13 @@ import {
   Rows3,
   Star,
   Store,
+  Target,
   Volume2,
   VolumeX,
 } from 'lucide-react'
 import { ENDLESS, ENDLESS_LIVES, LEVELS, withDifficulty, type Difficulty, type LevelDef } from '@/engine/levels'
 import { CLERK_MS, Match, type Result, type Upgrades } from '@/engine/match'
+import { missionsFor, newlyCompleted } from '@/engine/missions'
 import { sideBySide, type SideBySide } from '@/engine/replay'
 import type { TraderGame, TraderResult } from '@/engine/trader'
 import type { Side } from '@/engine/types'
@@ -41,7 +44,7 @@ type Screen =
   | { name: 'menu' }
   | { name: 'intro'; level: number }
   | { name: 'play'; level: number; run: number }
-  | { name: 'summary'; level: number; result: Result }
+  | { name: 'summary'; level: number; result: Result; fresh: string[]; bonus: number }
   | { name: 'reveal' }
   | { name: 'compare'; level: number; replay: SideBySide }
   | { name: 'shop'; then: number | null }
@@ -64,6 +67,9 @@ export function Game() {
   const [paused, setPaused] = useState(false)
 
   const save = (p: Progress) => setProgress(saveProgress(p))
+  // finish() reads the latest progress without changing identity mid-game.
+  const progressRef = useRef(progress)
+  progressRef.current = progress
   const playDef = (id: number) => withDifficulty(lvl(id), progress.difficulty)
 
   const start = (level: number) => {
@@ -78,15 +84,19 @@ export function Game() {
   const finish = useCallback((m: Match) => {
     const result = m.result()
     const id = m.def.id
+    // Missions finished for the first time pay their reward once.
+    const fresh = m.def.endless ? [] : newlyCompleted(id, result, progressRef.current.missions).missions
+    const bonus = fresh.reduce((s, x) => s + x.reward, 0)
     setProgress((p) =>
       saveProgress({
         ...p,
         stars: m.def.endless ? p.stars : { ...p.stars, [id]: Math.max(p.stars[id] ?? 0, result.stars) },
-        bank: p.bank + result.score,
+        bank: p.bank + result.score + bonus,
         endlessBest: m.def.endless ? Math.max(p.endlessBest, result.score) : p.endlessBest,
+        missions: { ...p.missions, ...Object.fromEntries(fresh.map((x) => [x.id, true as const])) },
       }),
     )
-    setScreen({ name: 'summary', level: id, result })
+    setScreen({ name: 'summary', level: id, result, fresh: fresh.map((x) => x.id), bonus })
   }, [])
 
   const finishTrader = useCallback((g: TraderGame) => {
@@ -229,12 +239,15 @@ export function Game() {
                 {screen.name === 'learn' && (
                   <Learn lesson={screen.lesson} onLesson={(n) => setScreen({ name: 'learn', lesson: n })} onPlay={() => setScreen({ name: 'intro', level: 1 })} />
                 )}
-                {screen.name === 'intro' && <Intro def={def} upgrades={progress.upgrades} best={progress.endlessBest} onStart={() => start(def.id)} />}
+                {screen.name === 'intro' && <Intro def={def} upgrades={progress.upgrades} best={progress.endlessBest} done={progress.missions} onStart={() => start(def.id)} />}
                 {screen.name === 'summary' && (
                   <Summary
                     def={def}
                     result={screen.result}
                     best={progress.endlessBest}
+                    done={progress.missions}
+                    fresh={screen.fresh}
+                    bonus={screen.bonus}
                     onRetry={() => start(def.id)}
                     onCompare={def.endless ? undefined : () => compare(def.id)}
                     onNext={def.endless ? () => setScreen({ name: 'menu' }) : () => next(def.id)}
@@ -393,7 +406,10 @@ function Menu({
                 <span className="block font-sign text-xl leading-tight">
                   {l.id}. {l.name}
                 </span>
-                <Stars n={stars[l.id] ?? 0} size="size-4" />
+                <span className="flex items-center gap-2">
+                  <Stars n={stars[l.id] ?? 0} size="size-4" />
+                  <MissionCount level={l.id} done={progress.missions} />
+                </span>
               </span>
             </button>
           </li>
@@ -454,7 +470,7 @@ function Menu({
   )
 }
 
-function Intro({ def, upgrades, best, onStart }: { def: LevelDef; upgrades: Upgrades; best: number; onStart: () => void }) {
+function Intro({ def, upgrades, best, done, onStart }: { def: LevelDef; upgrades: Upgrades; best: number; done: Record<string, true>; onStart: () => void }) {
   return (
     <Card>
       <div className="flex items-center gap-4">
@@ -465,6 +481,7 @@ function Intro({ def, upgrades, best, onStart }: { def: LevelDef; upgrades: Upgr
         </div>
       </div>
       <IntroPicture def={def} />
+      {!def.endless && <Missions level={def.id} done={done} />}
       {def.shop && (upgrades.clerk > 0 || upgrades.extraLane || upgrades.peek) && (
         <p className="mt-3 flex flex-wrap items-center gap-2 text-sm font-bold" aria-label="Your upgrades">
           {upgrades.clerk > 0 && (
@@ -494,6 +511,55 @@ function Intro({ def, upgrades, best, onStart }: { def: LevelDef; upgrades: Upgr
         </span>
       </div>
     </Card>
+  )
+}
+
+/** The level's three optional missions, ticked when done; fresh ones are marked new. */
+function Missions({ level, done, fresh = [], compact }: { level: number; done: Record<string, true>; fresh?: string[]; compact?: boolean }) {
+  const list = missionsFor(level)
+  return (
+    <section aria-label="Missions" className={compact ? 'mt-3' : 'mt-4'}>
+      <h3 className={`flex items-center gap-1.5 font-sign leading-none ${compact ? 'justify-center text-lg' : 'text-xl'}`}>
+        <Target className="size-5" strokeWidth={2.6} aria-hidden="true" /> Missions
+        <span className="font-sans text-sm font-bold tabular-nums text-ink-soft">
+          {list.filter((m) => done[m.id]).length}/{list.length}
+        </span>
+      </h3>
+      <ul className="mt-2 flex flex-col gap-1.5">
+        {list.map((m) => {
+          const ok = !!done[m.id]
+          const isNew = fresh.includes(m.id)
+          return (
+            <li
+              key={m.id}
+              className={`flex items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-[15px] ${
+                isNew ? 'border-ink bg-gold' : ok ? 'border-ink bg-bid-soft' : 'border-dashed border-ink/50 bg-paper'
+              }`}
+            >
+              <span className={`grid size-5 shrink-0 place-items-center rounded-full border-2 border-ink ${ok ? 'bg-ink text-paper' : 'bg-paper'}`}>
+                {ok && <Check className="size-3.5" strokeWidth={3.4} aria-hidden="true" />}
+              </span>
+              <span className="min-w-0 flex-1 font-bold">
+                {m.text}
+                <span className="sr-only">{isNew ? ': done just now' : ok ? ': done' : ': not done yet'}</span>
+              </span>
+              <span className="shrink-0 font-sign text-base tabular-nums">{isNew ? `New +${m.reward}` : ok ? 'Done' : `+${m.reward}`}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+function MissionCount({ level, done }: { level: number; done: Record<string, true> }) {
+  const list = missionsFor(level)
+  const n = list.filter((m) => done[m.id]).length
+  return (
+    <span className="flex items-center gap-0.5 text-xs font-bold tabular-nums text-ink-soft" aria-label={`${n} of ${list.length} missions done`}>
+      <Target className="size-3.5" strokeWidth={2.8} aria-hidden="true" />
+      {n}/{list.length}
+    </span>
   )
 }
 
@@ -601,6 +667,9 @@ function Summary({
   def,
   result,
   best,
+  done,
+  fresh,
+  bonus,
   onRetry,
   onCompare,
   onNext,
@@ -609,6 +678,9 @@ function Summary({
   def: LevelDef
   result: Result
   best: number
+  done: Record<string, true>
+  fresh: string[]
+  bonus: number
   onRetry: () => void
   onCompare?: () => void
   onNext: () => void
@@ -643,7 +715,10 @@ function Summary({
             </div>
           ))}
         </dl>
-        <p className="mt-3 text-center text-sm text-ink-soft">+{result.score} pts to spend in the shop</p>
+        {!def.endless && <Missions level={def.id} done={done} fresh={fresh} compact />}
+        <p className="mt-3 text-center text-sm text-ink-soft">
+          +{result.score + bonus} pts to spend in the shop{bonus > 0 && ` (${bonus} from missions)`}
+        </p>
       </div>
       <div className="mt-5 flex flex-wrap justify-center gap-2">
         <Btn onClick={onRetry}>
