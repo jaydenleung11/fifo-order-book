@@ -15,9 +15,9 @@ fill them by tapping the **head** chip of the best-priced lane (`dequeue`, O(1))
 
 ## Learn mode
 
-New players start with **New here? Learn** at the top of the menu: four short, untimed
+New players start with **New here? Learn** at the top of the menu: five short, untimed
 lessons with no prior knowledge needed. They begin with an ordinary line of people and only name
-the rules (FIFO, price-time priority) after the player has already used them.
+the rules (FIFO, price-time priority, bids and asks) after the player has already used them.
 
 | Lesson | What the player does |
 | --- | --- |
@@ -25,12 +25,14 @@ the rules (FIFO, price-time priority) after the player has already used them.
 | 2. Partial fill | Ana is at the front with 5 shares; a buyer takes 2. Her card now shows 3, she keeps her place, and the player picks who is served next. |
 | 3. Peek and empty | A buyer only asks who sells next: the player peeks at the front without serving anyone. After the line is served empty, a new buyer arrives; peeking or serving is wrong, and waiting is right. The next seller is then both the front and the back. Ends with "an empty queue has no front". |
 | 4. Two prices | Routes a new seller (2 shares at $101) to the $101 line. A buyer wants 4: the player picks a price, then a person, for each fill. The right sequence is 2 at $101, then 2 from the older of the two $102 sellers, leaving 1 at the front of the $102 line. Ends with "price-time priority". |
+| 5. Bids and asks | Buyers now wait too. A buyer (Tia, 2 at $100) goes to the $100 bid line and a seller (Lena, 1 at $102) to the $102 ask line. Then a seller wants to sell 3: the player picks the highest bid ($100, not $99), and within it Kim before Tia. Kim buys 2, Tia buys 1 and keeps her place with 1 left. |
 
 Every step waits for an explicit choice. A wrong choice explains the rule in one sentence and
 leaves the line exactly as it was, so the player retries from the same spot. There is a Restart
-button, a **Bird's-eye** toggle (the same people seen from above; the normal view is the
-default), and keyboard controls: `N` next arrival, `F`/`B` front or back, `P` peek, `W` wait, `1`/`2` a price,
-`Tab` then `Enter` a person, `R` restart.
+button, a **First person** toggle (you stand at the counter and each line runs away from you,
+so the person at the front is closest; the side view is the default), and keyboard controls:
+`N` next arrival, `F`/`B` front or back, `P` peek, `W` wait, `1`–`3` a price, `Tab` then `Enter`
+a person, `V` switch view, `R` restart.
 
 ## Levels
 
@@ -116,7 +118,7 @@ src/engine/            pure TypeScript, no React or DOM
                        FIFO/LIFO comparison.
   trader.ts            TraderGame: Trader mode, with queue position, time-to-fill
                        estimate and its own replay
-  lesson.ts            Learn mode: the four scripted lessons; act(state, action)
+  lesson.ts            Learn mode: the five scripted lessons; act(state, action)
                        returns the next state, or the same state with a one-line rule
                        on a wrong choice
   lesson.test.ts       Vitest for every lesson, right and wrong choices
@@ -131,7 +133,7 @@ src/game/              React UI
   Game.tsx             screens: menu, learn, intro, play, summary, reveal, compare,
                        shop, Trader mode
   progress.ts          saved stars, bank, upgrades and settings (localStorage)
-  Learn.tsx            Learn mode: lesson tabs, lines, people, feedback, bird's-eye view
+  Learn.tsx            Learn mode: lesson tabs, lines, people, feedback, first-person view
   Play.tsx             game clock, frame loop, keyboard, HUD, Halt
   Board.tsx            tray, lanes, chips, head/tail markers, market orders, drag and
                        drop, op tags, tape

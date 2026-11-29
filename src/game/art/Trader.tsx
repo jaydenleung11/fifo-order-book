@@ -65,17 +65,3 @@ export function Trader({ look, mood = 'happy' }: { look: number; mood?: Mood }) 
     </svg>
   )
 }
-
-/** The same trader seen from above (bird's-eye view): shoulders and the top of the head. */
-export function TraderTop({ look }: { look: number }) {
-  const jacket = JACKETS[look % JACKETS.length]
-  const hair = HAIR[(look + 2) % HAIR.length]
-  return (
-    <svg viewBox="0 0 40 40" className="block h-full w-full" aria-hidden="true">
-      <ellipse cx="20" cy="22" rx="17" ry="11" fill={jacket} stroke="#2a2140" strokeWidth="2" />
-      <circle cx="20" cy="20" r="9" fill={look % 4 === 2 ? jacket : hair} stroke="#2a2140" strokeWidth="2" />
-      {/* nose points the way the line faces (to the front, on the left) */}
-      <path d="M11.5 20 l-3 -2 v4 z" fill="#2a2140" />
-    </svg>
-  )
-}
