@@ -165,3 +165,39 @@ describe('Learn 5: bids and asks', () => {
     expect(s.prompt).toBe('done')
   })
 })
+
+describe('Learn 6: limit orders', () => {
+  // Lanes: 0 = $103 ask, 1 = $102 ask, 2 = $101 ask, 3 = $100 bid.
+  const serve = (s: ReturnType<typeof startLesson>, lane: number, id: number) => act(act(s, { kind: 'lane', lane }), { kind: 'serve', lane, id })
+
+  it('a buyer with a limit trades up to the limit, then the rest waits as a bid', () => {
+    let s = startLesson(6)
+    expect(s.buyer).toMatchObject({ want: 4, limit: 102, from: 'ask', who: { name: 'Max' } })
+    // Resting too early is wrong while asks inside the limit remain.
+    expect(act(s, { kind: 'rest' }).note).toMatchObject({ tone: 'bad', text: expect.stringContaining('Omar still sells at $101') })
+    s = serve(s, 2, 1)
+    s = serve(s, 1, 2)
+    expect(s.buyer).toMatchObject({ got: 3 })
+    // $103 is beyond Max's limit.
+    expect(act(s, { kind: 'lane', lane: 0 }).note).toMatchObject({ tone: 'bad', text: expect.stringContaining('pays at most $102') })
+    s = act(s, { kind: 'rest' })
+    expect(s.note).toMatchObject({ tone: 'ok', text: expect.stringContaining('starts the $102 bid line') })
+    expect(s.lanes.map((l) => `${l.side}${l.price}`)).toEqual(['ask103', 'ask102', 'ask101', 'bid102', 'bid100'])
+    expect(names(s, 3)).toEqual(['Max:1'])
+    expect(s.fills).toEqual([
+      { price: 101, id: 1, qty: 1 },
+      { price: 102, id: 2, qty: 2 },
+    ])
+  })
+
+  it('the waiting limit order is the best bid for the next seller', () => {
+    let s = startLesson(6)
+    s = act(serve(serve(s, 2, 1), 1, 2), { kind: 'rest' })
+    expect(s.buyer).toMatchObject({ want: 1, limit: 102, from: 'bid', who: { name: 'Zoe' } })
+    expect(act(s, { kind: 'lane', lane: 4 }).note).toMatchObject({ tone: 'bad', text: expect.stringContaining('wants at least $102') })
+    expect(act(s, { kind: 'rest' }).note).toMatchObject({ tone: 'bad', text: expect.stringContaining('Max still buys at $102') })
+    s = serve(s, 3, 5)
+    expect(names(s, 3)).toEqual([])
+    expect(s.prompt).toBe('done')
+  })
+})

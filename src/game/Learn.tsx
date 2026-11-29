@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Check, DoorOpen, HandCoins, Hourglass, RotateCcw, ScanEye, ShoppingBag, User, UserPlus, X } from 'lucide-react'
-import { LESSONS, act, sideOf, startLesson, type LessonAction, type LessonLane, type LessonState, type Person, type Side } from '@/engine/lesson'
+import { LESSONS, act, sideOf, startLesson, type LessonAction, type LessonLane, type LessonState, type Person, type Side, type Taker } from '@/engine/lesson'
 import { Trader } from './art/Trader'
 import { buzz, sfx } from './sound'
 
 /**
- * Learn mode: five untimed, scripted lessons. Every step waits for an
+ * Learn mode: six untimed, scripted lessons. Every step waits for an
  * explicit choice. A wrong choice explains the rule in one sentence and
  * leaves the line exactly as it was, so the player tries again.
  *
@@ -47,6 +47,9 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
   // so choosing one is a real decision rather than a hint.
   const peekable = script.steps.some((st) => st.prompt === 'peek')
   const asking = peekable && (s.prompt === 'peek' || s.prompt === 'serve' || s.prompt === 'empty')
+  // A limit order can always choose to stop and wait in the book; doing it too early is explained.
+  const resting = s.prompt === 'serve' && s.buyer?.limit !== undefined ? s.buyer : null
+  const limitLesson = script.steps.some((st) => st.prompt === 'serve' && st.limit !== undefined)
 
   // Keys: N next arrival, F/B front or back, P peek, W wait, 1-9 a price lane, V view, R restart.
   // Space and Enter press whichever chip or button has focus.
@@ -61,6 +64,7 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
       else if (k === 'v') setFp((v) => !v)
       else if (k === 'p' && peekable) go({ kind: 'peek', lane: 0 })
       else if (k === 'w' && peekable) go({ kind: 'wait' })
+      else if (k === 'w' && resting) go({ kind: 'rest' })
       else if (/^[1-9]$/.test(k) && multi) {
         const lane = Number(k) - 1
         if (s.prompt === 'route') go({ kind: 'route', lane })
@@ -118,7 +122,7 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
           <h2 className="min-w-0 flex-1 text-balance font-sign text-[clamp(22px,3.4vw,30px)] leading-tight" aria-live="polite">
             {promptText(s)}
           </h2>
-          {s.buyer && <TakerCard want={s.buyer.want} got={s.buyer.got} from={s.buyer.from} />}
+          {s.buyer && <TakerCard b={s.buyer} />}
         </div>
 
         {/* who is arriving */}
@@ -132,6 +136,11 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
               <UserPlus className="size-5" strokeWidth={2.6} aria-hidden="true" /> Next arrival
               <kbd className="rounded bg-ink px-1 text-[11px] text-paper">N</kbd>
             </button>
+          )}
+          {resting && (
+            <ChoiceButton onClick={() => go({ kind: 'rest' })} icon={<Hourglass className="size-5" strokeWidth={2.6} aria-hidden="true" />} hint="W">
+              Wait in line at ${resting.limit}
+            </ChoiceButton>
           )}
           {asking && (
             <div className="flex flex-wrap gap-2">
@@ -155,7 +164,7 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
 
         {/* the lines */}
         {fp ? (
-          <div className="mt-3 flex items-stretch justify-center gap-2 sm:gap-4" role="group" aria-label="The lines, seen from the counter">
+          <div className="mt-3 flex items-stretch justify-center-safe gap-2 overflow-x-auto pb-1 sm:gap-4" role="group" aria-label="The lines, seen from the counter">
             {s.lanes.map((lane, i) => (
               <FirstPersonLane key={`${sideOf(lane)}${lane.price}`} {...laneProps(lane, i)} />
             ))}
@@ -200,6 +209,11 @@ export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: 
 
       <p className="px-1 text-sm text-ink-soft">
         Tap a person or a spot to choose. Keys: <Kbd>N</Kbd> next arrival, <Kbd>F</Kbd>/<Kbd>B</Kbd> front or back,{' '}
+        {limitLesson && (
+          <>
+            <Kbd>W</Kbd> wait in line,{' '}
+          </>
+        )}
         {peekable && (
           <>
             <Kbd>P</Kbd> peek, <Kbd>W</Kbd> wait,{' '}
@@ -235,6 +249,12 @@ function promptText(s: LessonState): string {
   const b = s.buyer!
   const want = b.want - b.got
   const who = b.from === 'bid' ? 'seller' : 'buyer'
+  if (b.limit !== undefined && b.who && s.pickedLane === null) {
+    const more = b.got ? ' more' : ''
+    return b.from === 'bid'
+      ? `${b.who.name} wants to sell ${want}${more}, for at least $${b.limit}. Pick a price, or wait in line.`
+      : `${b.who.name} wants to buy ${want}${more}, paying at most $${b.limit}. Pick a price, or wait in line.`
+  }
   if (s.lanes.length > 1) {
     if (s.pickedLane === null) {
       if (b.from === 'bid' && b.got === 0) return `A seller wants to sell ${want} now. Pick a price, then a person.`
@@ -353,7 +373,7 @@ function FirstPersonLane(props: LaneProps) {
   const { lane, i, s, multi, sided, go } = props
   const { side, routeHere, picked, clickable, emptyAsk, name } = laneState(props)
   return (
-    <div className="flex w-[104px] min-w-0 flex-col items-center gap-1.5 sm:w-[150px]">
+    <div className="flex w-[92px] shrink-0 flex-col items-center gap-1.5 sm:w-[150px]">
       {sided && <span className={`rounded-full border-2 border-ink px-2 font-sign text-sm ${side === 'bid' ? 'bg-bid-soft' : 'bg-ask-soft'}`}>{side === 'bid' ? 'Buyers' : 'Sellers'}</span>}
       <div className="relative flex w-full flex-1 flex-col items-center px-1 pb-2 pt-1">
         {/* the floor of the line, narrowing toward the far end */}
@@ -451,15 +471,23 @@ function EndMark({ end, active, hint, flat, label, onClick }: { end: 'front' | '
 }
 
 /** The person trading right now: a buyer taking from the sellers, or a seller taking from the buyers. */
-function TakerCard({ want, got, from }: { want: number; got: number; from: Side }) {
-  const seller = from === 'bid'
+function TakerCard({ b }: { b: Taker }) {
+  const { want, got, limit } = b
+  const seller = b.from === 'bid'
+  const who = b.who?.name ?? (seller ? 'Seller' : 'Buyer')
+  const cap = limit === undefined ? '' : seller ? `, at least $${limit}` : `, at most $${limit}`
   return (
     <div
       className={`flex items-center gap-2 rounded-2xl border-[3px] border-ink px-3 py-1.5 ${seller ? 'bg-ask-soft' : 'bg-bid-soft'}`}
-      aria-label={seller ? `Seller wants to sell ${want}, has sold ${got}` : `Buyer wants ${want}, has ${got}`}
+      aria-label={seller ? `${who} wants to sell ${want}${cap}, has sold ${got}` : `${who} wants to buy ${want}${cap}, has ${got}`}
     >
       {seller ? <HandCoins className="size-6 text-ask" strokeWidth={2.4} aria-hidden="true" /> : <ShoppingBag className="size-6 text-bid" strokeWidth={2.4} aria-hidden="true" />}
-      <span className="font-sign text-lg leading-none">{seller ? 'Seller' : 'Buyer'}</span>
+      <span className="font-sign text-lg leading-none">{who}</span>
+      {limit !== undefined && (
+        <span className="rounded-md border-2 border-ink bg-paper px-1.5 font-sign text-sm leading-5 tabular-nums" aria-hidden="true">
+          {seller ? '≥' : '≤'} ${limit}
+        </span>
+      )}
       <span className="flex gap-1" aria-hidden="true">
         {Array.from({ length: want }, (_, i) => (
           <span key={i} className={`size-4 rounded-[4px] border-2 border-ink ${i < got ? 'bg-ink' : 'bg-paper'}`} />

@@ -1,5 +1,5 @@
 /**
- * Learn mode: five short, untimed, scripted lessons. Pure and immutable:
+ * Learn mode: six short, untimed, scripted lessons. Pure and immutable:
  * act(state, action) returns the next state. A wrong choice returns the
  * same position with a one-sentence note on the rule, so the player
  * retries from exactly where they were.
@@ -7,7 +7,9 @@
  * Each lane is one price on one side of the book: sellers wait on the ask
  * side, buyers on the bid side. Lessons 1-4 only have sellers, and an
  * incoming buyer takes shares from them; lesson 5 adds buyers, and an
- * incoming seller takes from the bids.
+ * incoming seller takes from the bids. Lesson 6 gives the incoming order a
+ * limit: it trades only at its price or better, and whatever is left waits
+ * in the book at the limit price.
  */
 export type Side = 'ask' | 'bid'
 
@@ -34,12 +36,22 @@ export type Prompt = 'arrive' | 'place' | 'route' | 'serve' | 'peek' | 'empty' |
 
 type Step =
   | { prompt: 'arrive'; person: Person }
-  /** Someone arrives to trade right away. `from: 'bid'` means a seller who takes from the buyers. */
-  | { prompt: 'serve'; want: number; from?: Side }
+  /**
+   * Someone arrives to trade right away. `from: 'bid'` means a seller who takes from the buyers.
+   * With a `limit`, they trade only at that price or better and the rest waits in the book.
+   */
+  | { prompt: 'serve'; want: number; from?: Side; limit?: number; who?: Who }
   /** Look at the front of a lane without serving anyone. */
   | { prompt: 'peek' }
   /** A buyer arrives while the line is empty: the only right move is to wait. */
   | { prompt: 'empty'; want: number }
+
+/** A named incoming order (limit order lessons). */
+export interface Who {
+  id: number
+  name: string
+  look: number
+}
 
 /** The person trading right now: a buyer takes from the asks, a seller from the bids. */
 export interface Taker {
@@ -47,6 +59,9 @@ export interface Taker {
   got: number
   /** Which side this person trades against. */
   from: Side
+  /** Worst acceptable price: the most a buyer pays, the least a seller takes. */
+  limit?: number
+  who?: Who
 }
 
 export interface LessonState {
@@ -72,6 +87,8 @@ export type LessonAction =
   | { kind: 'serve'; lane: number; id: number }
   | { kind: 'peek'; lane: number }
   | { kind: 'wait' }
+  /** Leave what is left of a limit order waiting in the book at its limit price. */
+  | { kind: 'rest' }
 
 interface Script {
   title: string
@@ -135,8 +152,23 @@ export const LESSONS: Script[] = [
     ],
     outro: 'Buyers wait on the bid side and sellers on the ask side. A seller trades with the highest bid first, a buyer with the lowest ask.',
   },
+  {
+    title: 'Limit orders',
+    lanes: [
+      { price: 103, side: 'ask', people: [p(4, 'Ivy', 2, 6, 103)] },
+      { price: 102, side: 'ask', people: [p(2, 'Lena', 2, 1, 102)] },
+      { price: 101, side: 'ask', people: [p(1, 'Omar', 1, 4, 101)] },
+      { price: 100, side: 'bid', people: [p(3, 'Kim', 1, 2, 100, 'bid')] },
+    ],
+    steps: [
+      { prompt: 'serve', want: 4, from: 'ask', limit: 102, who: { id: 5, name: 'Max', look: 3 } },
+      { prompt: 'serve', want: 1, from: 'bid', limit: 102, who: { id: 6, name: 'Zoe', look: 7 } },
+    ],
+    outro: 'A limit order trades only at its price or better. Whatever is left waits in the book at that price, at the back of the line like everyone else.',
+  },
 ]
 
+const cap = (t: string) => t[0].toUpperCase() + t.slice(1)
 export const sideOf = (l: LessonLane): Side => l.side ?? 'ask'
 const word = (side: Side) => (side === 'bid' ? 'buyers' : 'sellers')
 
@@ -144,7 +176,11 @@ function enter(s: LessonState): LessonState {
   const script = LESSONS[s.lesson - 1]
   const step = script.steps[s.step]
   if (!step) return { ...s, prompt: 'done', buyer: null, pickedLane: null }
-  if (step.prompt === 'serve') return { ...s, prompt: 'serve', buyer: { want: step.want, got: 0, from: step.from ?? 'ask' }, pickedLane: null }
+  if (step.prompt === 'serve') {
+    const buyer: Taker = { want: step.want, got: 0, from: step.from ?? 'ask' }
+    if (step.limit !== undefined) Object.assign(buyer, { limit: step.limit, who: step.who })
+    return { ...s, prompt: 'serve', buyer, pickedLane: null }
+  }
   if (step.prompt === 'empty') return { ...s, prompt: 'empty', buyer: { want: step.want, got: 0, from: 'ask' }, pickedLane: null }
   if (step.prompt === 'peek') return { ...s, prompt: 'peek', buyer: null, pickedLane: null }
   return { ...s, prompt: 'arrive', buyer: null, pickedLane: null }
@@ -167,6 +203,20 @@ export function startLesson(n: number): LessonState {
 }
 
 const bad = (s: LessonState, text: string): LessonState => ({ ...s, note: { tone: 'bad', text } })
+
+/** Is this price allowed by the taker's limit (at or below for a buyer, at or above for a seller)? */
+export const inLimit = (b: Taker, price: number) => b.limit === undefined || (b.from === 'ask' ? price <= b.limit : price >= b.limit)
+
+/** Add someone to the back of the lane for a side and price, opening that lane in book order if needed. */
+function addToLane(lanes: LessonLane[], side: Side, price: number, who: Person): LessonLane[] {
+  const at = lanes.findIndex((l) => sideOf(l) === side && l.price === price)
+  if (at >= 0) return lanes.map((l, i) => (i === at ? { ...l, people: [...l.people, who] } : l))
+  // Book order: asks from high to low, then bids from high to low.
+  const rank = (l: LessonLane) => (sideOf(l) === 'ask' ? 0 : 1)
+  const fresh: LessonLane = { price, side, people: [who] }
+  const next = lanes.findIndex((l) => rank(l) > rank(fresh) || (rank(l) === rank(fresh) && l.price < price))
+  return next < 0 ? [...lanes, fresh] : [...lanes.slice(0, next), fresh, ...lanes.slice(next)]
+}
 
 /** The best non-empty lane on a side: the lowest ask, or the highest bid. */
 function best(s: LessonState, side: Side): number {
@@ -239,16 +289,40 @@ export function act(s: LessonState, a: LessonAction): LessonState {
     return enter({ ...s, lanes, arriving: null, step: s.step + 1, note: { tone: 'ok', text: `${who.name} joins the back of the $${who.price}${where} line.` } })
   }
 
+  if (a.kind === 'rest') {
+    const b = s.buyer
+    if (s.prompt !== 'serve' || !b || b.limit === undefined || !b.who) return s
+    const name = b.who.name
+    const at = best(s, b.from)
+    if (at >= 0 && inLimit(b, s.lanes[at].price)) {
+      const there = s.lanes[at]
+      return bad(s, `${there.people[0].name} still ${b.from === 'ask' ? 'sells' : 'buys'} at $${there.price}, inside ${name}'s limit, so ${name} trades there first.`)
+    }
+    const left = b.want - b.got
+    const side: Side = b.from === 'ask' ? 'bid' : 'ask'
+    const exists = s.lanes.some((l) => sideOf(l) === side && l.price === b.limit && l.people.length > 0)
+    const lanes = addToLane(s.lanes, side, b.limit, { id: b.who.id, name, shares: left, look: b.who.look, price: b.limit, side })
+    const text = `Nothing is left within $${b.limit}, so ${name}'s last ${left} ${exists ? 'joins the back of' : 'starts'} the $${b.limit} ${side} line.`
+    return enter({ ...s, lanes, step: s.step + 1, pickedLane: null, peeked: null, note: { tone: 'ok', text } })
+  }
+
   // Choosing a price lane (and, with 'serve', a person in it).
   if (s.prompt !== 'serve' || !s.buyer) return s
   const lane = a.lane
   const from = s.buyer.from
-  const taker = from === 'bid' ? 'seller' : 'buyer'
+  const taker = s.buyer.who?.name ?? (from === 'bid' ? 'the seller' : 'the buyer')
   if (!s.lanes[lane]) return s
   if (s.lanes.length > 1) {
     if (sideOf(s.lanes[lane]) !== from)
-      return bad(s, `A ${taker} trades with the ${word(from)}, so pick a ${from} line, not one of the ${word(sideOf(s.lanes[lane]))}.`)
+      return bad(s, `A ${from === 'bid' ? 'seller' : 'buyer'} trades with the ${word(from)}, so pick a ${from} line, not one of the ${word(sideOf(s.lanes[lane]))}.`)
     if (s.lanes[lane].people.length === 0) return bad(s, `Nobody is ${from === 'bid' ? 'buying' : 'selling'} at $${s.lanes[lane].price} right now.`)
+    if (!inLimit(s.buyer, s.lanes[lane].price))
+      return bad(
+        s,
+        from === 'ask'
+          ? `${taker} pays at most $${s.buyer.limit}, so the $${s.lanes[lane].price} sellers are too expensive.`
+          : `${taker} wants at least $${s.buyer.limit}, so the $${s.lanes[lane].price} bid is too low.`,
+      )
     const b = best(s, from)
     if (lane !== b) {
       const top = s.lanes[b].price
@@ -291,6 +365,6 @@ export function act(s: LessonState, a: LessonAction): LessonState {
       ? `${front.name} ${verb} ${qty}${price} and still has ${left}, so ${front.name} stays at the front.`
       : `${front.name} ${verb} ${qty}${price} and leaves the line.`
   const next: LessonState = { ...s, lanes, buyer, fills, pickedLane: null, peeked: null }
-  if (buyer.got < buyer.want) return { ...next, note: { tone: 'ok', text: `${text} The ${taker} still wants ${buyer.want - buyer.got}.` } }
+  if (buyer.got < buyer.want) return { ...next, note: { tone: 'ok', text: `${text} ${cap(taker)} still wants ${buyer.want - buyer.got}.` } }
   return enter({ ...next, step: s.step + 1, note: { tone: 'ok', text } })
 }
