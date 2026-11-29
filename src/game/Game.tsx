@@ -24,12 +24,14 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { ENDLESS, ENDLESS_LIVES, LEVELS, withDifficulty, type Difficulty, type LevelDef } from '@/engine/levels'
-import { CLERK_MS, Match, autoplay, type Result, type Upgrades } from '@/engine/match'
+import { CLERK_MS, Match, type Result, type Upgrades } from '@/engine/match'
+import { sideBySide, type SideBySide } from '@/engine/replay'
 import type { TraderGame, TraderResult } from '@/engine/trader'
 import type { Side } from '@/engine/types'
 import { Play } from './Play'
 import { TraderPlay } from './TraderMode'
 import { Learn } from './Learn'
+import { Replay } from './Replay'
 import { Board } from './Board'
 import { Trader } from './art/Trader'
 import { isMuted, setMuted, sfx } from './sound'
@@ -41,7 +43,7 @@ type Screen =
   | { name: 'play'; level: number; run: number }
   | { name: 'summary'; level: number; result: Result }
   | { name: 'reveal' }
-  | { name: 'compare'; level: number; fifo: Result; lifo: Result }
+  | { name: 'compare'; level: number; replay: SideBySide }
   | { name: 'shop'; then: number | null }
   | { name: 'trader-pick' }
   | { name: 'trader-play'; side: Side; run: number }
@@ -113,10 +115,7 @@ export function Game() {
 
   const compare = (level: number) => {
     // The same orders and the same timing; only the rule changes.
-    const d = playDef(level)
-    const fifo = autoplay(d, 'fifo', 400, progress.upgrades).result()
-    const lifo = autoplay(d, 'lifo', 400, progress.upgrades).result()
-    setScreen({ name: 'compare', level, fifo, lifo })
+    setScreen({ name: 'compare', level, replay: sideBySide(playDef(level), 400, progress.upgrades) })
   }
 
   const next = (level: number) => {
@@ -215,7 +214,7 @@ export function Game() {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.22 }}
-                className={`w-full ${screen.name === 'learn' ? 'max-w-[980px]' : screen.name === 'compare' || screen.name === 'menu' ? 'max-w-[760px]' : 'max-w-[560px]'}`}
+                className={`w-full ${screen.name === 'learn' || screen.name === 'compare' ? 'max-w-[980px]' : screen.name === 'menu' ? 'max-w-[760px]' : 'max-w-[560px]'}`}
               >
                 {screen.name === 'menu' && (
                   <Menu
@@ -245,8 +244,7 @@ export function Game() {
                 {screen.name === 'reveal' && <Reveal onNext={() => setScreen({ name: 'intro', level: 3 })} />}
                 {screen.name === 'compare' && (
                   <Compare
-                    fifo={screen.fifo}
-                    lifo={screen.lifo}
+                    replay={screen.replay}
                     onRetry={() => start(screen.level)}
                     onNext={() => next(screen.level)}
                   />
@@ -383,7 +381,7 @@ function Menu({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block font-sign text-xl leading-tight">New here? Learn</span>
-          <span className="text-sm text-ink-soft">Three short lessons, no timer</span>
+          <span className="text-sm text-ink-soft">Seven short lessons, no timer</span>
         </span>
       </button>
       <ol className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -687,7 +685,8 @@ function Reveal({ onNext }: { onNext: () => void }) {
   )
 }
 
-function Compare({ fifo, lifo, onRetry, onNext }: { fifo: Result; lifo: Result; onRetry: () => void; onNext: () => void }) {
+function Compare({ replay, onRetry, onNext }: { replay: SideBySide; onRetry: () => void; onNext: () => void }) {
+  const { fifo, lifo } = replay.results
   const col = (title: string, sub: string, r: Result, good: boolean) => (
     <div className={`rounded-2xl border-[3px] border-ink p-4 ${good ? 'bg-[#e2f6e9]' : 'hatch bg-[#ffe3dd]'}`}>
       <p className="font-sign text-2xl leading-none">{title}</p>
@@ -717,7 +716,12 @@ function Compare({ fifo, lifo, onRetry, onNext }: { fifo: Result; lifo: Result; 
   return (
     <Card>
       <h2 className="text-balance font-sign text-[clamp(28px,4.6vw,38px)] leading-none">Same orders. Same timing.</h2>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <p className="mt-1 text-ink-soft">Watch a queue and a stack fill the same orders, step by step.</p>
+      <div className="mt-4">
+        <Replay r={replay} />
+      </div>
+      <h3 className="mt-6 font-sign text-2xl leading-none">At the end</h3>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {col('Queue', 'FIFO: oldest chip first', fifo, true)}
         {col('Stack', 'LIFO: newest chip first', lifo, false)}
       </div>
@@ -725,7 +729,7 @@ function Compare({ fifo, lifo, onRetry, onNext }: { fifo: Result; lifo: Result; 
         <Btn onClick={onRetry}>
           <RotateCcw className="size-5" strokeWidth={2.6} /> Again
         </Btn>
-        <Btn primary onClick={onNext} autoFocus>
+        <Btn primary onClick={onNext}>
           Next
         </Btn>
       </div>

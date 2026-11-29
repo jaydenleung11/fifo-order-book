@@ -48,9 +48,15 @@ Each level adds one idea and keeps the ones before it.
 | 4. Cancels | Some chips start flashing: their trader wants to leave. Tap one in time to remove it. Taking a chip out of the middle of a lane is tagged `cancel: walk the lane O(n)`, unlike head or tail (`O(1)`). A missed cancel costs points. |
 | 5. Market news | News shocks drop a crowd of orders into the book at once. **Halt** stops arrivals for 4 seconds, costs 30 points, then cools down for 12 seconds. The shop's upgrades work here. |
 
-**After a level** the summary offers **FIFO vs LIFO**: the same orders are replayed by the
-same bot under both rules and shown side by side (fairness, longest wait, and how many chips
-were filled ahead of an older one).
+**After a level** the summary offers **FIFO vs LIFO**: the same orders, with the same timing,
+played by the same bot under both rules. A side-by-side replay shows the queue (FIFO) and the
+stack (LIFO) books in lockstep: play or pause at 1×, 2× or 4×, step one tick at a time, jump
+from trade to trade, scrub the timeline, or jump to the **first difference**, where the two
+rules first pick different chips. Each trade says whether it came from the front of the line or
+went ahead of older chips, and chips that were skipped stay red while they wait. Running
+fairness, trade count, skips and longest wait update as it plays. Keys: `Space` play or pause,
+`←`/`→` one step, `Shift`+`←`/`→` trade to trade, `D` first difference. The final totals
+(fairness, longest wait, fills ahead of an older chip, fill order) are below the replay.
 
 **Endless.** Level 5's book, with arrivals that keep speeding up. Five missed market orders end
 the run; the best score is kept.
@@ -118,6 +124,9 @@ src/engine/            pure TypeScript, no React or DOM
                        goes into an input log and every change into an event log.
                        replay() rebuilds a game from its inputs; autoplay() runs the
                        FIFO/LIFO comparison.
+  replay.ts            record(): the autoplay loop with a book snapshot every step;
+                       sideBySide() lines up FIFO and LIFO and finds the first difference
+  replay.test.ts       Vitest: the recording matches autoplay, LIFO skips, stepping
   trader.ts            TraderGame: Trader mode, with queue position, time-to-fill
                        estimate and its own replay
   lesson.ts            Learn mode: the seven scripted lessons; act(state, action)
@@ -136,6 +145,7 @@ src/game/              React UI
                        shop, Trader mode
   progress.ts          saved stars, bank, upgrades and settings (localStorage)
   Learn.tsx            Learn mode: lesson tabs, lines, people, feedback, first-person view
+  Replay.tsx           FIFO vs LIFO side-by-side replay: playback, stepping, first difference
   Play.tsx             game clock, frame loop, keyboard, HUD, Halt
   Board.tsx            tray, lanes, chips, head/tail markers, market orders, drag and
                        drop, op tags, tape
