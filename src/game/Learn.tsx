@@ -1,0 +1,314 @@
+import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { Check, DoorOpen, Eye, RotateCcw, ShoppingBag, UserPlus, X } from 'lucide-react'
+import { LESSONS, act, startLesson, type LessonAction, type LessonState, type Person } from '@/engine/lesson'
+import { Trader, TraderTop } from './art/Trader'
+import { buzz, sfx } from './sound'
+
+/**
+ * Learn mode: three untimed, scripted lessons. Every step waits for an
+ * explicit choice. A wrong choice explains the rule in one sentence and
+ * leaves the line exactly as it was, so the player tries again.
+ */
+export function Learn({ lesson, onLesson, onPlay }: { lesson: number; onLesson: (n: number) => void; onPlay: () => void }) {
+  const [s, setS] = useState(() => startLesson(lesson))
+  const [top, setTop] = useState(false)
+  const [shake, setShake] = useState(0)
+  const [done, setDone] = useState<Set<number>>(() => new Set())
+  const stage = useRef<HTMLDivElement>(null)
+
+  useEffect(() => setS(startLesson(lesson)), [lesson])
+
+  const go = (a: LessonAction) => {
+    const n = act(s, a)
+    if (n === s) return sfx.nope()
+    if (n.note?.tone === 'bad') {
+      sfx.wrong()
+      buzz()
+      setShake((k) => k + 1)
+    } else if (a.kind === 'arrive') sfx.ready()
+    else if (a.kind === 'place' || a.kind === 'route') sfx.route()
+    else if (a.kind === 'serve') sfx.serve(n.fills.length)
+    else sfx.join()
+    if (n.prompt === 'done' && s.prompt !== 'done') {
+      sfx.done()
+      setDone((d) => new Set(d).add(n.lesson))
+    }
+    setS(n)
+  }
+  const restart = () => setS(startLesson(lesson))
+
+  // Keys: N next arrival, F/B front or back, 1-9 a price lane, R restart.
+  // Space and Enter press whichever chip or button has focus.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const k = e.key.toLowerCase()
+      if (k === 'n') go({ kind: 'arrive' })
+      else if (k === 'f' && s.prompt === 'place') go({ kind: 'place', end: 'front' })
+      else if (k === 'b' && s.prompt === 'place') go({ kind: 'place', end: 'back' })
+      else if (k === 'r') restart()
+      else if (/^[1-9]$/.test(k) && s.lanes.length > 1) {
+        const lane = Number(k) - 1
+        if (s.prompt === 'route') go({ kind: 'route', lane })
+        else if (s.prompt === 'serve') go({ kind: 'lane', lane })
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const multi = s.lanes.length > 1
+  const script = LESSONS[lesson - 1]
+
+  return (
+    <div className="flex flex-col gap-3">
+      {/* lessons, view, restart */}
+      <div className="flex flex-wrap items-center gap-2">
+        <nav className="flex flex-wrap gap-1.5" aria-label="Lessons">
+          {LESSONS.map((l, i) => (
+            <button
+              key={l.title}
+              type="button"
+              onClick={() => onLesson(i + 1)}
+              aria-current={lesson === i + 1 ? 'step' : undefined}
+              className={`flex items-center gap-1.5 rounded-full border-2 border-ink px-3 py-1 font-sign text-base ${lesson === i + 1 ? 'bg-ink text-paper' : 'bg-paper hover:bg-bg-hi'}`}
+            >
+              {done.has(i + 1) ? <Check className="size-4" strokeWidth={3} aria-label="done" /> : <span>{i + 1}</span>}
+              {l.title}
+            </button>
+          ))}
+        </nav>
+        <div className="ml-auto flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => setTop((t) => !t)}
+            aria-pressed={top}
+            className={`flex items-center gap-1.5 rounded-full border-2 border-ink px-3 py-1 font-sign text-base ${top ? 'bg-gold' : 'bg-paper hover:bg-bg-hi'}`}
+          >
+            <Eye className="size-4" strokeWidth={2.6} aria-hidden="true" /> Bird’s-eye
+          </button>
+          <button type="button" onClick={restart} className="flex items-center gap-1.5 rounded-full border-2 border-ink bg-paper px-3 py-1 font-sign text-base hover:bg-bg-hi">
+            <RotateCcw className="size-4" strokeWidth={2.6} aria-hidden="true" /> Restart
+          </button>
+        </div>
+      </div>
+
+      <div ref={stage} key={shake} className={`rounded-[22px] border-[3px] border-ink bg-paper p-3 shadow-[0_6px_0_var(--ink)] sm:p-5 ${shake ? 'shake' : ''}`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h2 className="min-w-0 flex-1 text-balance font-sign text-[clamp(22px,3.4vw,30px)] leading-tight" aria-live="polite">
+            {promptText(s)}
+          </h2>
+          {s.buyer && <BuyerCard want={s.buyer.want} got={s.buyer.got} />}
+        </div>
+
+        {/* who is arriving */}
+        <div className="mt-3 flex min-h-[64px] items-center gap-3">
+          {s.prompt === 'arrive' && (
+            <button
+              type="button"
+              onClick={() => go({ kind: 'arrive' })}
+              className="flex min-h-12 items-center gap-2 rounded-2xl border-[3px] border-ink bg-gold px-4 font-sign text-xl shadow-[0_4px_0_var(--ink)] transition-[transform,box-shadow] hover:-translate-y-0.5 active:translate-y-1 active:shadow-none"
+            >
+              <UserPlus className="size-5" strokeWidth={2.6} aria-hidden="true" /> Next arrival
+              <kbd className="rounded bg-ink px-1 text-[11px] text-paper">N</kbd>
+            </button>
+          )}
+          <AnimatePresence>
+            {s.arriving && (
+              <motion.div key={s.arriving.id} initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ opacity: 0, scale: 0.8 }} className="flex items-center gap-2">
+                <span className="font-sign text-base text-ink-soft">New:</span>
+                <PersonCard p={s.arriving} top={top} showPrice={multi} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* the lines */}
+        <div className="mt-3 flex flex-col gap-3">
+          {s.lanes.map((lane, i) => {
+            const routeHere = s.prompt === 'route'
+            const picked = s.pickedLane === i
+            const serving = s.prompt === 'serve'
+            return (
+              <div key={lane.price} className={`flex items-stretch gap-1.5 rounded-2xl border-2 p-1.5 sm:gap-2 sm:p-2 ${picked ? 'border-ink bg-gold/30' : 'border-ink/20 bg-ask-soft/50'}`}>
+                {multi && (
+                  <button
+                    type="button"
+                    onClick={() => go(routeHere ? { kind: 'route', lane: i } : { kind: 'lane', lane: i })}
+                    disabled={!routeHere && !serving}
+                    aria-pressed={serving ? picked : undefined}
+                    aria-label={routeHere ? `Send to the $${lane.price} line (${i + 1})` : `Choose the $${lane.price} line (${i + 1})`}
+                    className={`flex w-12 shrink-0 flex-col items-center justify-center rounded-xl sm:w-16 border-2 border-ink font-sign text-xl ${picked ? 'bg-gold' : 'bg-paper'} ${
+                      routeHere || serving ? 'cursor-pointer hover:bg-bg-hi' : 'cursor-default'
+                    }`}
+                  >
+                    ${lane.price}
+                    <kbd className="mt-0.5 rounded bg-ink px-1 text-[10px] text-paper">{i + 1}</kbd>
+                  </button>
+                )}
+                <div className="flex min-w-0 flex-1 items-end gap-1.5 overflow-x-auto pb-1 pt-3 sm:gap-2">
+                  <EndMark end="front" active={s.prompt === 'place'} onClick={() => go({ kind: 'place', end: 'front' })} />
+                  <AnimatePresence initial={false} mode="popLayout">
+                    {lane.people.map((p, k) => (
+                      <motion.div
+                        key={p.id}
+                        layout="position"
+                        initial={{ x: 40, opacity: 0 }}
+                        animate={{ x: 0, opacity: 1 }}
+                        exit={{ y: -24, opacity: 0, transition: { duration: 0.25 } }}
+                        transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                      >
+                        <PersonCard
+                          p={p}
+                          top={top}
+                          onClick={serving ? () => go({ kind: 'serve', lane: i, id: p.id }) : undefined}
+                          label={`${p.name}, number ${p.id} in arrival order, ${p.shares} ${p.shares === 1 ? 'share' : 'shares'}${k === 0 ? ', at the front' : ''}`}
+                        />
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+                  <EndMark
+                    end="back"
+                    active={s.prompt === 'place' || routeHere}
+                    label={routeHere ? `Send to the back of the $${lane.price} line` : undefined}
+                    onClick={() => go(routeHere ? { kind: 'route', lane: i } : { kind: 'place', end: 'back' })}
+                  />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+
+        {/* feedback: one sentence */}
+        <p
+          role="status"
+          className={`mt-3 flex min-h-[44px] items-start gap-2 rounded-xl px-3 py-2 text-[16px] font-bold ${
+            !s.note ? 'text-ink-soft' : s.note.tone === 'bad' ? 'border-2 border-bad bg-[#ffe3dd] text-bad' : 'border-2 border-good bg-[#e2f6e9] text-good'
+          }`}
+        >
+          {s.note?.tone === 'bad' && <X className="mt-0.5 size-5 shrink-0" strokeWidth={3} aria-label="Not quite:" />}
+          {s.note?.tone === 'ok' && <Check className="mt-0.5 size-5 shrink-0" strokeWidth={3} aria-label="Right:" />}
+          <span>{s.note?.text ?? ' '}</span>
+        </p>
+
+        {s.prompt === 'done' && (
+          <motion.div initial={{ y: 12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-bg-hi p-3">
+            <p className="min-w-[220px] flex-1 font-sign text-xl leading-snug">{script.outro}</p>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => (lesson < LESSONS.length ? onLesson(lesson + 1) : onPlay())}
+              className="min-h-12 rounded-2xl border-[3px] border-ink bg-gold px-5 font-sign text-xl shadow-[0_4px_0_var(--ink)] active:translate-y-1 active:shadow-none"
+            >
+              {lesson < LESSONS.length ? 'Next lesson' : 'Play level 1'}
+            </button>
+          </motion.div>
+        )}
+      </div>
+
+      <p className="px-1 text-sm text-ink-soft">
+        Tap a person or a spot to choose. Keys: <Kbd>N</Kbd> next arrival, <Kbd>F</Kbd>/<Kbd>B</Kbd> front or back, <Kbd>1</Kbd>–<Kbd>2</Kbd> price, <Kbd>Tab</Kbd> then <Kbd>Enter</Kbd> a person, <Kbd>R</Kbd> restart.
+      </p>
+    </div>
+  )
+}
+
+function promptText(s: LessonState): string {
+  const step = s.step
+  if (s.prompt === 'done') return 'Lesson done.'
+  if (s.prompt === 'arrive') return s.lanes.length > 1 ? 'A new seller is on the way.' : 'Someone new wants to sell. Bring them in.'
+  if (s.prompt === 'place') return `Where does ${s.arriving?.name} stand: front or back?`
+  if (s.prompt === 'route') return `${s.arriving?.name} asks $${s.arriving?.price}. Which line?`
+  const b = s.buyer!
+  const want = b.want - b.got
+  if (s.lanes.length > 1) {
+    if (s.pickedLane === null) return `A buyer wants ${want}${b.got ? " more" : ""}. Pick a price, then a person.`
+    return `Who sells first at $${s.lanes[s.pickedLane].price}?`
+  }
+  if (s.lesson === 2 && step > 0) return `Another buyer wants ${want}. Who sells next?`
+  return `A buyer wants ${want} ${want === 1 ? 'share' : 'shares'}. Who sells first?`
+}
+
+function Kbd({ children }: { children: React.ReactNode }) {
+  return <kbd className="rounded-md border-2 border-ink bg-paper px-1 py-px text-xs font-bold text-ink">{children}</kbd>
+}
+
+/** The front (where people are served) or the back (where new people join). */
+function EndMark({ end, active, label, onClick }: { end: 'front' | 'back'; active: boolean; label?: string; onClick: () => void }) {
+  const front = end === 'front'
+  const inner = (
+    <>
+      {front ? <DoorOpen className="size-5" strokeWidth={2.6} aria-hidden="true" /> : <UserPlus className="size-5" strokeWidth={2.6} aria-hidden="true" />}
+      <span className="font-sign text-sm leading-none">{front ? 'Front' : 'Back'}</span>
+      {active && <kbd className="rounded bg-ink px-1 text-[10px] text-paper">{front ? 'F' : 'B'}</kbd>}
+    </>
+  )
+  const cls = `flex w-[42px] shrink-0 sm:w-[58px] flex-col items-center justify-center gap-1 self-stretch rounded-xl border-2 ${front ? 'order-first' : ''}`
+  if (!active) return <div className={`${cls} border-transparent text-ink-soft`}>{inner}</div>
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label ?? (front ? 'Stand at the front' : 'Stand at the back')}
+      className={`${cls} border-dashed border-ink bg-paper hover:bg-gold/40`}
+    >
+      {inner}
+    </button>
+  )
+}
+
+function BuyerCard({ want, got }: { want: number; got: number }) {
+  return (
+    <div className="flex items-center gap-2 rounded-2xl border-[3px] border-ink bg-bid-soft px-3 py-1.5" aria-label={`Buyer wants ${want}, has ${got}`}>
+      <ShoppingBag className="size-6 text-bid" strokeWidth={2.4} aria-hidden="true" />
+      <span className="font-sign text-lg leading-none">Buyer</span>
+      <span className="flex gap-1" aria-hidden="true">
+        {Array.from({ length: want }, (_, i) => (
+          <span key={i} className={`size-4 rounded-[4px] border-2 border-ink ${i < got ? 'bg-ink' : 'bg-paper'}`} />
+        ))}
+      </span>
+      <span className="font-sign text-lg tabular-nums">
+        {got}/{want}
+      </span>
+    </div>
+  )
+}
+
+function PersonCard({ p, top, showPrice, onClick, label }: { p: Person; top: boolean; showPrice?: boolean; onClick?: () => void; label?: string }) {
+  const body = top ? (
+    <>
+      <span className="block size-12">
+        <TraderTop look={p.look} />
+      </span>
+      <span className="font-sign text-lg leading-none tabular-nums">{p.shares}</span>
+      <span className="text-[11px] font-bold leading-none">{p.name}</span>
+    </>
+  ) : (
+    <>
+      <span className="block size-11 sm:size-[54px]">
+        <Trader look={p.look} mood="happy" />
+      </span>
+      <span className="text-[13px] font-bold leading-none">{p.name}</span>
+      <motion.span key={p.shares} initial={{ scale: 1.5 }} animate={{ scale: 1 }} className="mt-0.5 whitespace-nowrap rounded-md border-2 border-ink bg-ask-soft px-1 font-sign text-[13px] sm:px-1.5 sm:text-[15px] leading-5 tabular-nums">
+        {p.shares} {p.shares === 1 ? 'share' : 'shares'}
+      </motion.span>
+      {showPrice && p.price && <span className="whitespace-nowrap font-sign text-sm leading-none">asks ${p.price}</span>}
+    </>
+  )
+  const cls = `relative flex shrink-0 flex-col items-center gap-1 rounded-2xl border-[3px] border-ink bg-paper px-2 pb-2 pt-3 shadow-[0_3px_0_var(--ink)] ${top ? 'w-[58px] sm:w-[64px]' : 'w-[72px] sm:w-[86px]'}`
+  const badge = <span className="absolute -left-2 -top-2.5 grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1 font-sign text-xs text-paper">#{p.id}</span>
+  if (!onClick)
+    return (
+      <div className={cls} aria-label={label}>
+        {badge}
+        {body}
+      </div>
+    )
+  return (
+    <button type="button" onClick={onClick} aria-label={label} className={`${cls} cursor-pointer transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[0_5px_0_var(--ink)] active:translate-y-0.5 active:shadow-none`}>
+      {badge}
+      {body}
+    </button>
+  )
+}

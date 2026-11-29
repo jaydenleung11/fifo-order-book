@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   Bot,
   DoorOpen,
+  GraduationCap,
   Eye,
   HandCoins,
   Infinity as InfinityIcon,
@@ -28,6 +29,7 @@ import type { TraderGame, TraderResult } from '@/engine/trader'
 import type { Side } from '@/engine/types'
 import { Play } from './Play'
 import { TraderPlay } from './TraderMode'
+import { Learn } from './Learn'
 import { Board } from './Board'
 import { Trader } from './art/Trader'
 import { isMuted, setMuted, sfx } from './sound'
@@ -44,6 +46,7 @@ type Screen =
   | { name: 'trader-pick' }
   | { name: 'trader-play'; side: Side; run: number }
   | { name: 'trader-done'; side: Side; result: TraderResult }
+  | { name: 'learn'; lesson: number }
 
 /** Move focus to the main button only with a mouse; on phones it would pop the keyboard or jump the page. */
 const FINE = typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches
@@ -212,16 +215,20 @@ export function Game() {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.22 }}
-                className={`w-full ${screen.name === 'compare' || screen.name === 'menu' ? 'max-w-[760px]' : 'max-w-[560px]'}`}
+                className={`w-full ${screen.name === 'learn' ? 'max-w-[980px]' : screen.name === 'compare' || screen.name === 'menu' ? 'max-w-[760px]' : 'max-w-[560px]'}`}
               >
                 {screen.name === 'menu' && (
                   <Menu
                     progress={progress}
                     onPick={(id) => setScreen({ name: 'intro', level: id })}
+                    onLearn={() => setScreen({ name: 'learn', lesson: 1 })}
                     onTrader={() => setScreen({ name: 'trader-pick' })}
                     onShop={() => setScreen({ name: 'shop', then: null })}
                     onDifficulty={(d) => save({ ...progress, difficulty: d })}
                   />
+                )}
+                {screen.name === 'learn' && (
+                  <Learn lesson={screen.lesson} onLesson={(n) => setScreen({ name: 'learn', lesson: n })} onPlay={() => setScreen({ name: 'intro', level: 1 })} />
                 )}
                 {screen.name === 'intro' && <Intro def={def} upgrades={progress.upgrades} best={progress.endlessBest} onStart={() => start(def.id)} />}
                 {screen.name === 'summary' && (
@@ -350,12 +357,14 @@ const DIFFS: { id: Difficulty; label: string }[] = [
 function Menu({
   progress,
   onPick,
+  onLearn,
   onTrader,
   onShop,
   onDifficulty,
 }: {
   progress: Progress
   onPick: (id: number) => void
+  onLearn: () => void
   onTrader: () => void
   onShop: () => void
   onDifficulty: (d: Difficulty) => void
@@ -368,7 +377,16 @@ function Menu({
     <Card>
       <h1 className="text-balance font-sign text-[clamp(34px,6vw,52px)] leading-[0.95]">Match the Book</h1>
       <p className="mt-2 text-[17px]">You are the matching engine. Fill each market order from the right chip.</p>
-      <ol className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+      <button type="button" onClick={onLearn} className={`${mode} mt-5`}>
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl border-2 border-ink bg-gold">
+          <GraduationCap className="size-6" strokeWidth={2.4} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-sign text-xl leading-tight">New here? Learn</span>
+          <span className="text-sm text-ink-soft">Three short lessons, no timer</span>
+        </span>
+      </button>
+      <ol className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         {LEVELS.map((l) => (
           <li key={l.id}>
             <button type="button" onClick={() => onPick(l.id)} autoFocus={l.id === next && FINE} className={`${mode} ${l.id === next ? 'bg-bg-hi' : ''}`}>
